@@ -1,0 +1,2 @@
+# Preserve exact binary bytes and SHA-256 hashes for frozen Q-learning model assets
+resources/models/q_learning/** -text

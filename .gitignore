@@ -9,8 +9,60 @@ __pycache__/
 # Frontend build & dependencies
 frontend/node_modules/
 frontend/dist/
+frontend/dist-rc/
 frontend/tsconfig.tsbuildinfo
+
+# DEP-01 runtime state (dev launcher pid records)
+.run/
 
 # Local large acceptance video assets (kept locally, not tracked in Git)
 docs/acceptance/**/*.webm
 docs/acceptance/**/*.mp4
+
+# MC-022-HOTFIX — course demo credential. The file ships only inside the
+# portable release tree; it must never enter source control.
+course-llm.env
+**/config/course-llm.env
+
+# Local engineering assets
+/.agents/
+/.workbuddy/
+/.run/
+/logs/
+/outputs/
+/packaging/
+/deployment/
+/prototypes/
+/AGENTS.md
+/skills-lock.json
+
+# Internal documentation
+/docs/handoff/
+/docs/acceptance/
+/docs/CURRENT_PROGRESS.md
+/docs/DESIGN_DECISIONS.md
+/docs/DESIGN_SPEC.md
+/docs/DEVELOPMENT_ROADMAP.md
+/docs/HANDOFF.md
+/docs/PROJECT_CONTEXT.md
+
+# Local scripts
+/frontend/scripts/
+/check_schemas.py
+/check_state.py
+/run_llm_play.py
+/run_q_play.py
+/run_q_train.py
+/run_web.py
+/run_production.py
+/start_dev.bat
+/stop_dev.bat
+
+# Generated files
+node_modules/
+*.log
+*.exe
+*.zip
+*.7z
+*.tsbuildinfo
+

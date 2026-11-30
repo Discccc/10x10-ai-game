@@ -1,0 +1,38 @@
+:root {
+  /* Pure monochrome architectural palette (F1.0 finalized) */
+  --bg-void: #08080a;
+  --bg-obsidian: #141518;
+  --surface-graphite: #2c2e34;
+  --ink-primary: #ededf0;
+  --ink-secondary: #a1a2ab;
+  --ink-muted: #6f7079;
+  --hairline: rgba(237, 237, 240, 0.12);
+  --hairline-strong: rgba(237, 237, 240, 0.24);
+
+  /* Typography — 100% local offline SIL OFL-1.1 WOFF2 stacks with clean system fallbacks */
+  --font-sans: 'Inter', 'Noto Sans SC', 'HarmonyOS Sans SC', 'PingFang SC',
+    'Segoe UI Variable Display', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --font-editorial-en: 'Outfit', 'Inter', 'Helvetica Neue', 'Segoe UI', Arial, sans-serif;
+  --font-editorial-zh: 'Noto Sans SC', 'Source Han Sans SC', 'HarmonyOS Sans SC',
+    'PingFang SC', 'Microsoft YaHei UI', 'DengXian', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  /* Editorial monochrome palette (F1.6.2 reference tones — restrained, zero pure-white glare) */
+  --editorial-title: #dedede;
+  --editorial-core: #dedede;
+  --editorial-body: #aaaaaa;
+  --editorial-member: #cccccc;
+  --editorial-sublabel: #999999;
+  --editorial-link: #bcbcbc;
+
+  /* Spacing rhythm — balanced for the enlarged 85.5% height 10×10 monolith */
+  --gutter-x: clamp(22px, 3vw, 46px);
+  --gutter-y: clamp(16px, 2.2vh, 28px);
+
+  /* Emil Kowalski custom motion curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 100ms;
+  --dur-hover: 160ms;
+  --dur-enter: 760ms;
+}

@@ -1,7 +1,7 @@
 
 from game.environment import GameEnvironment
 from game.schemas import GameStateSnapshot
-from agents.observation import format_observation
+from agents.llm.observation import format_observation
 
 
 def test_format_observation():

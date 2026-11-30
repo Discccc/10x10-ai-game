@@ -2,6 +2,14 @@ from .state import GameState
 from .piece_generator import PieceGenerator
 from .schemas import GameStateSnapshot,StepResult,ErrorInfo
 import copy
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class _PreparedStep:
+    state: GameState
+    generator: PieceGenerator
+    result: StepResult
 
 
 class GameEnvironment:
@@ -40,37 +48,39 @@ class GameEnvironment:
                         return True
         return False
 
-    def step(self,action):
+    def decision_copy(self):
+        view = copy.copy(self)
+        view.game_state = copy.deepcopy(self.game_state)
+        view.piecegenerator = copy.deepcopy(self.piecegenerator)
+        return view
 
-        error=self.validate_action(action)
+    def step(self, action):
+        prepared = self._prepare_step(action)
+        if isinstance(prepared, StepResult):
+            return prepared
+        self._publish_step(prepared)
+        return prepared.result
 
+    def _prepare_step(self, action):
+        error = self.validate_action(action)
         if error is not None:
             return StepResult(
-                success=False,
-                error=error,
-                score_gained=0,
-                cleared_rows=[],
-                cleared_cols=[],
-                batch_refreshed=False,
-                state=self.get_state_snapshot()
+                success=False, error=error, score_gained=0, cleared_rows=[],
+                cleared_cols=[], batch_refreshed=False, state=self.get_state_snapshot(),
             )
 
-        working_state=copy.deepcopy(self.game_state)
-        working_generator=copy.deepcopy(self.piecegenerator)
-        result=self._execute_action(working_state,working_generator,action)
-        (score_gained,cleared_rows,cleared_cols,batch_refreshed)=result
-        self.game_state=working_state
-        self.piecegenerator=working_generator
-
-        return StepResult(
-            success=True,
-            error=None,
-            score_gained=score_gained,
-            cleared_rows=cleared_rows,
-            cleared_cols=cleared_cols,
-            batch_refreshed=batch_refreshed,
-            state=self.get_state_snapshot()
+        state = copy.deepcopy(self.game_state)
+        generator = copy.deepcopy(self.piecegenerator)
+        score, rows, cols, refreshed = self._execute_action(state, generator, action)
+        result = StepResult(
+            success=True, error=None, score_gained=score, cleared_rows=rows,
+            cleared_cols=cols, batch_refreshed=refreshed, state=self._snapshot_from_state(state),
         )
+        return _PreparedStep(state, generator, result)
+
+    def _publish_step(self, prepared):
+        self.game_state = prepared.state
+        self.piecegenerator = prepared.generator
 
     def _execute_action(self,working_state:GameState,working_generator:PieceGenerator,action):
         piece_index,anchor_row,anchor_col=action
@@ -106,14 +116,15 @@ class GameEnvironment:
         state.available_pieces=pieces
         return state
 
-    def get_state_snapshot(self):
-        snapshot=GameStateSnapshot(
-        board=self.game_state.board.grid.tolist(),
-        score=self.game_state.score,
-        available_pieces=copy.deepcopy(self.game_state.available_pieces),
-        game_over=self.game_state.game_over,
+    @staticmethod
+    def _snapshot_from_state(state):
+        return GameStateSnapshot(
+            board=state.board.grid.tolist(), score=state.score,
+            available_pieces=copy.deepcopy(state.available_pieces), game_over=state.game_over,
         )
-        return snapshot
+
+    def get_state_snapshot(self):
+        return self._snapshot_from_state(self.game_state)
 
     def reset(self):
         copied_piecegenerator=copy.deepcopy(self.piecegenerator)

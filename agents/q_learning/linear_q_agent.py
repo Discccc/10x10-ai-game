@@ -4,6 +4,10 @@ import numpy as np
 from agents.q_learning.feature_extractor import FeatureExtractor
 
 
+class NonFiniteScore(FloatingPointError):
+    """A Web snapshot cannot produce a usable score."""
+
+
 class LinearQAgent:
 
     def __init__(
@@ -15,6 +19,7 @@ class LinearQAgent:
         learning_rate=0.01
     ):
         self.feature_extractor = FeatureExtractor()
+        self._score_observer = None
 
         # Epsilon 参数
         self.epsilon_start = epsilon_start
@@ -44,6 +49,10 @@ class LinearQAgent:
             state, action
         )
         q = np.dot(self.weights, features)
+        if self._score_observer is not None:
+            if not np.isfinite(features).all() or not np.isfinite(q):
+                raise NonFiniteScore("non-finite feature or Q value")
+            self._score_observer(action, tuple(float(value) for value in features), float(q))
         return q
 
     def get_greedy_action(self, state, legal_actions):

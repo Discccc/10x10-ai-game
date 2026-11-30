@@ -1,4 +1,10 @@
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
+from threading import Lock
+from api.decision_runtime import CommitReceipt, Decision
+from api.q_model_registry import CachedQModel, QModelRegistry, get_default_q_model_registry
+from api.schemas import QAnalysis, QModelIdentity
+from api.llm_trace import TraceRetention
 from game.environment import GameEnvironment
 from agents.q_learning.q_learning_controller import QLearningController
 import uuid
@@ -6,6 +12,15 @@ from game.schemas import GameStateSnapshot
 from agents.llm.llm_controller import LLMController
 from agents.llm.llm_client import LLMClient
 from typing import Literal
+@dataclass(frozen=True)
+class QModelBinding:
+    model: CachedQModel
+    controller: QLearningController
+    agent: object
+    environment: GameEnvironment
+    weights: object
+
+
 @dataclass
 class GameSession:
     game_id: str
@@ -17,6 +32,36 @@ class GameSession:
                     "finished",
                     "failed",
                                  ]="ready"
+
+    model: QModelIdentity | None = None
+    _model_binding: QModelBinding | None = field(default=None, repr=False, compare=False)
+    _model_binding_invalid: bool = field(default=False, init=False, repr=False, compare=False)
+    lifecycle_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    state_version: int = 0
+    successful_steps: int = 0
+    control_revision: int = 0
+    lock: Lock = field(default_factory=Lock, repr=False, compare=False)
+    current_decision: Decision | None = None
+    last_commit: CommitReceipt | None = None
+    last_failure: Decision | None = None
+    paused: bool = False
+    closed: bool = False
+    step_permit: str | None = None
+    worker_decision_id: str | None = None
+    q_analysis: QAnalysis | None = field(default=None, repr=False)
+    committed_q_analysis: QAnalysis | None = field(default=None, repr=False)
+    retired_q_decisions: deque[str] = field(default_factory=lambda: deque(maxlen=16), repr=False)
+    llm_traces: TraceRetention = field(default_factory=TraceRetention, repr=False, compare=False)
+
+    @property
+    def run_state(self):
+        if self.status == "failed" or self._model_binding_invalid:
+            return "failed"
+        if self.closed:
+            return "closed"
+        if self.status == "finished":
+            return "finished"
+        return "paused" if self.paused else "active"
 
 games={}
 
@@ -41,17 +86,41 @@ def get_state_snapshot(session:GameSession) ->GameStateSnapshot:
 
 
 
-def create_game_session(mode,seed=None):
+def create_game_session(
+    mode,
+    seed=None,
+    *,
+    model_id: str | None = None,
+    model_registry: QModelRegistry | None = None,
+):
+    model_identity: QModelIdentity | None = None
+    model_binding = None
+
+    if mode != "q_learning" and model_id is not None:
+        raise ValueError("model_id 仅适用于 q_learning 模式")
+
     if mode=="human":
         env=GameEnvironment(seed=seed)
         runner=env
 
 
     elif mode=="q_learning":
+        registry = get_default_q_model_registry() if model_registry is None else model_registry
+        cached_model = registry.resolve_for_session(model_id)
         controller=QLearningController()
-        controller.load_checkpoint("outputs/models/q_learning.json")
+        controller.load_verified_model(
+            weights=cached_model.weights,
+            agent_params=cached_model.agent_params,
+            total_steps=cached_model.total_steps,
+            total_episodes=cached_model.total_episodes,
+            feature_names=cached_model.feature_names,
+        )
         controller.new_game(seed=seed)
         runner=controller
+        model_identity = cached_model.identity
+        model_binding = QModelBinding(
+            cached_model, controller, controller.agent, controller.play_environment, controller.agent.weights,
+        )
 
 
 
@@ -69,8 +138,11 @@ def create_game_session(mode,seed=None):
     #统一创建会话
     game_id=str(uuid.uuid4())
     session=GameSession(
-        game_id=game_id,mode=mode,
-        runner=runner
+        game_id=game_id,
+        mode=mode,
+        runner=runner,
+        model=model_identity,
+        _model_binding=model_binding,
     )
     return session
 

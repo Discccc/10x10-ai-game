@@ -4,10 +4,6 @@ from dotenv import load_dotenv
 
 
 
-if not api_key:
-    raise ValueError("环境变量中未找到API_KEY,请检查")
-
-
 
 class LLMClient:
     def __init__(self,api_key=None,base_url=None,model="deepseek-flash",timeout=30):

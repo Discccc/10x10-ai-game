@@ -1,13 +1,48 @@
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
 
 from game.environment import GameEnvironment
-from agents.q_learning.linear_q_agent import LinearQAgent
+from agents.q_learning.linear_q_agent import LinearQAgent, NonFiniteScore
 from agents.q_learning.linear_q_trainer import LinearQTrainer
 from experiments.logger import ExperimentLogger
+
+
+class NoLegalActions(RuntimeError):
+    pass
+
+
+class SnapshotObservation:
+    """Observe a single snapshot on its calling thread, retaining legacy call signatures."""
+
+    def __init__(self, on_score):
+        self.on_score = on_score
+        self.legal_actions = ()
+        self.feature_names = ()
+        self.failed = on_score is None
+
+    def record(self, action, features, q_value):
+        if not self.failed:
+            try:
+                self.on_score(action, features, q_value)
+            except Exception:
+                self.failed = True
+
+
+_snapshot_observation = ContextVar("snapshot_observation", default=None)
+
+
+@contextmanager
+def observe_snapshot_scores(observation):
+    token = _snapshot_observation.set(observation)
+    try:
+        yield
+    finally:
+        _snapshot_observation.reset(token)
 
 
 class QLearningController:
@@ -241,6 +276,62 @@ class QLearningController:
             "weights": self.agent.weights.tolist()
         }
 
+    def load_verified_model(
+        self,
+        *,
+        weights,
+        agent_params,
+        total_steps,
+        total_episodes,
+        feature_names=None,
+    ):
+        """从已通过完整性校验的内存缓存初始化推理 Agent（无磁盘 I/O）"""
+
+        expected_features = list(
+            self.agent.feature_extractor.FEATURE_NAMES
+        )
+
+        if feature_names is not None and list(feature_names) != expected_features:
+            raise ValueError("模型特征定义不匹配")
+
+        agent = LinearQAgent(
+            **dict(agent_params)
+        )
+
+        weight_array = np.asarray(
+            weights,
+            dtype=float
+        )
+
+        if (
+            weight_array.shape != agent.weights.shape
+            or not np.isfinite(weight_array).all()
+        ):
+            raise ValueError("模型权重数据无效")
+
+        if (
+            type(total_steps) is not int
+            or type(total_episodes) is not int
+            or total_steps < 0
+            or total_episodes < 0
+        ):
+            raise ValueError("模型训练进度无效")
+
+        agent.weights = weight_array.copy()
+
+        self.agent = agent
+        self.total_steps = total_steps
+        self.total_episodes = total_episodes
+        self.trainer = None
+        self.logger = None
+        self.play_environment = None
+
+        return {
+            "total_steps": self.total_steps,
+            "total_episodes": self.total_episodes,
+            "weights": self.agent.weights.tolist()
+        }
+
     # ==================================
     # 三、模型推理与游玩功能
     # ==================================
@@ -282,7 +373,21 @@ class QLearningController:
         if self.play_environment is None:
             raise RuntimeError("请先调用 new_game()")
 
-        state = self.play_environment.game_state
+        return self._select_for_state(self.play_environment.game_state, self.agent)
+
+    def decide_from_snapshot(self, state, weights):
+        inference_agent = LinearQAgent()
+        inference_agent.weights = weights
+        observation = _snapshot_observation.get()
+        if observation is not None:
+            names = tuple(inference_agent.feature_extractor.FEATURE_NAMES)
+            if weights.shape != (len(names),) or not np.isfinite(weights).all():
+                raise NonFiniteScore("invalid snapshot weights")
+            observation.feature_names = names
+            inference_agent._score_observer = observation.record
+        return self._select_for_state(state, inference_agent, observation=observation)
+
+    def _select_for_state(self, state, agent, *, observation=None):
 
         if state.game_over:
             raise RuntimeError("游戏已经结束")
@@ -291,11 +396,15 @@ class QLearningController:
             self.play_environment.get_legal_actions(state)
         )
 
+        if observation is not None:
+            observation.legal_actions = tuple(legal_actions)
         if not legal_actions:
+            if observation is not None:
+                raise NoLegalActions("当前没有合法动作")
             raise RuntimeError("当前没有合法动作")
 
         # 游玩阶段只选择 Q 值最高的动作
-        action = self.agent.get_greedy_action(
+        action = agent.get_greedy_action(
             state,
             legal_actions
         )

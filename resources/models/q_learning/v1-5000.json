@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "feature_names": [
+    "bias",
+    "piece_size",
+    "cleared_lines",
+    "board_occupancy",
+    "near_full_rows",
+    "near_full_cols"
+  ],
+  "weights": [
+    342.1930082297237,
+    13.311187075933526,
+    718.5839301374576,
+    -184.62667653529564,
+    138.5382577532776,
+    -311.8545590397821
+  ],
+  "agent_params": {
+    "epsilon_start": 1.0,
+    "epsilon_min": 0.01,
+    "epsilon_decay_steps": 10000,
+    "gamma": 0.95,
+    "learning_rate": 0.01
+  },
+  "training_progress": {
+    "total_steps": 200228,
+    "total_episodes": 5000
+  }
+}
