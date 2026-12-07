@@ -1,13 +1,13 @@
 # MATERIAL MATRIX Windows Portable v2.0.0
 
-适用于 Windows x64。请先完整解压 ZIP，再打开解压目录中的 MATERIAL-MATRIX.exe。移动软件时，请移动整个目录并保留 resources 等子目录。软件首次启动需要等待本地引擎就绪。请解压到真实文件夹，不要通过快捷方式、目录联接或符号链接启动。
+适用于 Windows x64。内含运行时与游戏引擎，解压后可直接运行，无需另装 Python、Node.js 或开发工具。请先完整解压 ZIP，再打开解压目录中的 MATERIAL-MATRIX.exe。移动软件时，请移动整个目录并保留 resources 等子目录。软件首次启动需要等待本地引擎就绪。请解压到真实文件夹，不要通过快捷方式、目录联接或符号链接启动。
 
 ## 游玩
 
 1. 进入首页，点击方块墙，等待方块聚成雕塑。点击雕塑进入模式选择。
 2. Human Player 用鼠标拖动下方候选方块，并在棋盘上放置。
 3. Linear Q-learning 可在 Evolution Lab 选择六个本地模型。进入对局后初始化棋盘，使用暂停、单步、倍速或 X-RAY 观察决策。
-4. LLM Agent 在 LLM Studio 选择厂商和模型，填入您已有的 API Key。自定义地址需要确认凭据发送目标。模型工具验证可能产生费用。选择 LLM 开局后，模型请求发往选择的厂商。Human 和 Linear Q-learning 使用本地引擎。
+4. LLM Agent 在 LLM Studio 选择厂商和模型，填入您已有的 API Key。自定义地址需要确认凭据发送目标。模型工具验证和对局决策可向上游发送请求，可能按厂商的规则计费。选择 LLM 开局后，模型请求发往选择的厂商。Human 和 Linear Q-learning 使用本地引擎。
 
 ## 推理强度与输出预算
 
@@ -26,7 +26,7 @@
 - 软件自动保存普通偏好。API Key 默认仅在本次软件运行期间记忆。勾选“在此设备上记住密钥”并看到“已加密保存”后，软件才会跨重启恢复该密钥。
 - 在 LLM Studio 的高级设置中可清除密钥或重置普通偏好。清除本机记录不会撤销厂商平台上的 API Key。切换 Windows 登录账户会使用该账户自己的资料目录。
 - 正常关闭窗口后，本地引擎一并退出。需要重开时，先等待原窗口退出。启动遇到资源错误时，从 ZIP 完整重新解压到另一目录。
-- 请使用发行记录中的 SHA-256 核对 ZIP 来源和完整性，并查阅正式资产的 Authenticode 签名状态。
+- 本地便携发行使用未签名的游戏主程序。Windows 可能显示来源或 SmartScreen 提示。请先从项目的发布页核对来源和 SHA-256，保留系统安全防护。
 
 ## 已知限制
 
@@ -39,5 +39,11 @@
 5. 超过重试次数或决策时限后，系统会终止当前决策，该回合不会落子。
 6. 九种厂商配置均已实现，但真实在线验证的覆盖范围有限，未对所有厂商与模型逐一完成线上验收。
 7. 系统来源提示取决于当前发行资产的数字签名及 Windows 设置。
+
+## 项目与许可
+
+项目地址 https://github.com/Discccc/10x10-ai-game
+
+项目自有代码及其软件文档的 MIT 许可见随包 `LICENSE-MATERIAL-MATRIX.txt`。根目录 `LICENSE` 与 `LICENSES.chromium.html` 为 Electron 和 Chromium 的第三方声明，其余第三方声明及字体许可位置见 `ThirdPartyLicenses/README.txt`。
 
 **Project Lead | Disccc** · 项目负责人：Disccc

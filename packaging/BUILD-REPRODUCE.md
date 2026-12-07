@@ -11,7 +11,7 @@
 | Electron | 43.3.0 win32-x64 官方 ZIP。脚本校验 SHA-256 与 Electron 锁版本 |
 | ASAR / Fuses | @electron/asar 4.3.4、@electron/fuses 1.8.0，以独立工具目录的 node_modules 提供 |
 | 冻结规格和运行入口 | [PyInstaller spec](windows/material-matrix-backend.spec)、[生产入口](../run_production.py) |
-| 随包资料 | [用户说明](windows/README-PORTABLE.md)、Electron 与 Chromium 声明、Python 与前端依赖许可证及字体许可 |
+| 随包资料 | [用户说明](windows/README-PORTABLE.md)、项目 MIT（随包为 `LICENSE-MATERIAL-MATRIX.txt`）、Electron 与 Chromium 声明、Python 与前端依赖许可证及字体许可 |
 | 模型 | [六个固定权重及清单](../resources/models/q_learning/) |
 
 ## 执行顺序

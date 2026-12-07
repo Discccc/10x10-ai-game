@@ -5,7 +5,7 @@
   "description": "MATERIAL MATRIX local Windows desktop shell",
   "main": "main.js",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/storage.test.js"

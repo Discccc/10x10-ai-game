@@ -167,4 +167,6 @@ node --test packaging/electron/tests/storage.test.js
 
 **Project Lead | Disccc** · 项目负责人：Disccc
 
+经权利人授权的项目自有代码及其软件文档采用 [MIT License](LICENSE)。原创素材、六个模型权重、科研图表及截图按本项目获准公开分发的范围提供。独立许可的依赖、字体及其他第三方内容继续适用其原始许可和版权声明。
+
 随项目分发的字体采用 SIL Open Font License 1.1，各字体的原始许可随文件保留。[字体许可与来源](frontend/public/fonts/LICENSES_MANIFEST.md)

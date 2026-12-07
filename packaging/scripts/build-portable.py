@@ -23,6 +23,7 @@ ELECTRON_ZIP_SHA256 = "18528bedc6a9b04bdc5efb7b803cbc3cb0e5ea6415d54046e23d464d8
 PORTABLE = "MATERIAL MATRIX Windows Portable"
 ZIP_NAME = "MATERIAL-MATRIX-v2.0.0-Windows-Portable.zip"
 USER_GUIDE = "packaging/windows/README-PORTABLE.md"
+PROJECT_LICENSE = "LICENSE-MATERIAL-MATRIX.txt"
 INPUT_GROUPS = ("frontend", "backend", "frontend-licenses")
 FRONTEND_PACKAGES = ("react", "react-dom", "scheduler", "three")
 EXE = "MATERIAL-MATRIX.exe"
@@ -110,6 +111,8 @@ def check_product_version() -> None:
     lock = json.loads((desktop / "package-lock.json").read_text(encoding="utf-8"))
     if {package["version"], lock["version"], lock["packages"][""]["version"]} != {VERSION}:
         raise ValueError("Inconsistent Electron product version")
+    if {package.get("license"), lock["packages"][""].get("license")} != {"MIT"}:
+        raise ValueError("Inconsistent Electron project license")
     if lock["packages"]["node_modules/electron"]["version"] != ELECTRON_VERSION:
         raise ValueError("Electron runtime does not match the source lock")
 
@@ -279,6 +282,7 @@ def copy_licenses(target: Path, packages: dict[str, str], frontend_notices: Path
     shutil.copyfile(license_file, python_core / "LICENSE.txt")
     shutil.copytree(frontend_notices, notices / "frontend")
     (notices / "README.txt").write_text(
+        "The MATERIAL MATRIX project license is in LICENSE-MATERIAL-MATRIX.txt at the application root.\n"
         "Electron and Chromium license notices are in LICENSE and LICENSES.chromium.html at the application root.\n"
         "Frontend and Python notices are included here. Font licenses and their index are under resources/backend/webui/fonts.\n",
         encoding="utf-8",
@@ -330,7 +334,7 @@ def assemble(args) -> None:
             shutil.copyfile(ROOT / "packaging/electron" / name, app / name)
         json_file(app / "package.json", {
             "name": "material-matrix", "productName": "MATERIAL MATRIX", "version": VERSION,
-            "main": "main.js", "private": True,
+            "main": "main.js", "private": True, "license": "MIT",
         })
         command = [
             "node", str(ROOT / "packaging/scripts/pack-portable-app.mjs"), str(app),
@@ -352,8 +356,11 @@ def assemble(args) -> None:
                 raise ValueError("Third-party notice tree differs from expected license files")
         if sha(target / "请先阅读.md") != sha(guide):
             raise ValueError("User guide differs from source")
+        if sha(target / PROJECT_LICENSE) != sha(ROOT / "LICENSE"):
+            raise ValueError("Project license differs from source")
     else:
         copy_licenses(target, versions, frontend_notices)
+        shutil.copyfile(ROOT / "LICENSE", target / PROJECT_LICENSE)
         shutil.copyfile(guide, target / "请先阅读.md")
     inventory = scan(target)
     if checked_inputs(args.inputs, args.source_commit) != provenance:
