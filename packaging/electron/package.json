@@ -1,7 +1,7 @@
 {
   "name": "material-matrix",
   "productName": "MATERIAL MATRIX",
-  "version": "2.0.0-dev",
+  "version": "2.0.0",
   "description": "MATERIAL MATRIX local Windows desktop shell",
   "main": "main.js",
   "private": true,

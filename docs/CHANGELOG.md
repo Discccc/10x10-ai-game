@@ -2,6 +2,14 @@
 
 本文件记录 MATERIAL MATRIX 的可交付版本变更。日期为构建日期（本地时区）。
 
+## v2.0.0（源码候选，正式发行待验收）
+
+- 整合九种 Provider 配置和四类上游协议。LLM Studio 支持选择模型、推理档位及端点，按 Provider 和端点隔离 API Key，支持会话暂存及 Windows DPAPI 加密保存。
+- 延续 RC2 输出预算与截断分类，以及 RC3 单步工具契约、有界错误纠正与 X-RAY 诊断。
+- 为 Windows x64 便携版准备正式版本配置和构建来源验证。发行资产将在授权和构建验收完成后提供。
+
+[发行说明候选](RELEASE-NOTES-v2.0.0.md) · [正式构建说明](../packaging/BUILD-REPRODUCE.md)
+
 ## v2.0.0-rc.3（2026-12-06）— 功能冻结候选
 
 源码提交：`1a4598a47c8a39d62728d776d7f01853ccc65f1b`

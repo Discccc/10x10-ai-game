@@ -1,4 +1,4 @@
-"""Assemble and seal the offline Windows x64 RC1 from audited build inputs."""
+"""Build, assemble and seal MATERIAL MATRIX for Windows x64."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import argparse
 import hashlib
 from importlib import metadata
 import json
+import os
+import platform
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -14,14 +16,15 @@ import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
-from PyInstaller.archive.readers import CArchiveReader
-
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "2.0.0-rc.1"
+VERSION = "2.0.0"
 ELECTRON_VERSION = "43.3.0"
 ELECTRON_ZIP_SHA256 = "18528bedc6a9b04bdc5efb7b803cbc3cb0e5ea6415d54046e23d464d89a00da9"
-PORTABLE = "MATERIAL MATRIX Windows Portable RC1"
-ZIP_NAME = "MATERIAL_MATRIX_v2.0.0_Windows_Portable_RC1.zip"
+PORTABLE = "MATERIAL MATRIX Windows Portable"
+ZIP_NAME = "MATERIAL-MATRIX-v2.0.0-Windows-Portable.zip"
+USER_GUIDE = "packaging/windows/README-PORTABLE.md"
+INPUT_GROUPS = ("frontend", "backend", "frontend-licenses")
+FRONTEND_PACKAGES = ("react", "react-dom", "scheduler", "three")
 EXE = "MATERIAL-MATRIX.exe"
 BACKEND = "material-matrix-backend.exe"
 MODELS = {"manifest.json", *(f"v{generation}-{episodes}.json"
@@ -88,6 +91,92 @@ def json_file(path: Path, value) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def git(*arguments: str) -> bytes:
+    return subprocess.check_output(["git", "-C", str(ROOT), *arguments])
+
+
+def source_identity(expected: str) -> dict:
+    head = git("rev-parse", "HEAD").decode("ascii").strip()
+    if expected != head:
+        raise ValueError("Requested source commit differs from Git HEAD")
+    if git("status", "--porcelain=v1", "-z", "--untracked-files=all"):
+        raise ValueError("Release inputs require a clean source worktree")
+    return {"source_commit": head, "source_tree": git("rev-parse", "HEAD^{tree}").decode("ascii").strip()}
+
+
+def check_product_version() -> None:
+    desktop = ROOT / "packaging/electron"
+    package = json.loads((desktop / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((desktop / "package-lock.json").read_text(encoding="utf-8"))
+    if {package["version"], lock["version"], lock["packages"][""]["version"]} != {VERSION}:
+        raise ValueError("Inconsistent Electron product version")
+    if lock["packages"]["node_modules/electron"]["version"] != ELECTRON_VERSION:
+        raise ValueError("Electron runtime does not match the source lock")
+
+
+def build_inputs(args) -> None:
+    identity = source_identity(args.source_commit)
+    check_product_version()
+    if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
+        raise ValueError("Release inputs require Windows x64")
+    if sys.version_info[:3] != (3, 14, 4):
+        raise ValueError("Expected Python 3.14.4 freeze toolchain")
+    lock = ROOT / "packaging/windows/requirements-release.lock.txt"
+    for line in lock.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            name, version = line.split("==")
+            if metadata.version(name) != version:
+                raise ValueError(f"Incorrect build dependency: {name}")
+    args.output.mkdir(parents=True, exist_ok=False)
+    npm = shutil.which("npm.cmd")
+    if not npm:
+        raise ValueError("npm.cmd is required to build frontend inputs")
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith("VITE_") and key.upper() not in {"NODE_OPTIONS", "PYTHONPATH", "PYTHONHOME"}}
+    with TemporaryDirectory(prefix="matrix-source-") as temporary:
+        scratch = Path(temporary)
+        snapshot = scratch / "src"
+        archive = scratch / "source.zip"
+        archive.write_bytes(git("archive", "--format=zip", identity["source_commit"]))
+        source_archive_sha256 = sha(archive)
+        with zipfile.ZipFile(archive) as source:
+            source.extractall(snapshot)
+        frontend = snapshot / "frontend"
+        subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+                       cwd=frontend, env=env, check=True)
+        subprocess.run([npm, "run", "build"], cwd=frontend, env=env, check=True)
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+                        "--distpath", str(scratch / "frozen"), "--workpath", str(scratch / "work"),
+                        str(snapshot / "packaging/windows/material-matrix-backend.spec")],
+                       cwd=snapshot, env=env, check=True)
+        shutil.copytree(frontend / "dist", args.output / "frontend")
+        shutil.copytree(scratch / "frozen/material-matrix-backend", args.output / "backend")
+        for name in FRONTEND_PACKAGES:
+            dest = args.output / "frontend-licenses" / name
+            dest.mkdir(parents=True)
+            shutil.copyfile(frontend / "node_modules" / name / "LICENSE", dest / "LICENSE")
+    if source_identity(args.source_commit) != identity:
+        raise ValueError("Source changed during the input build")
+    json_file(args.output / "BUILD-INPUTS.json", {
+        **identity, "version": VERSION, "source_archive_sha256": source_archive_sha256,
+        "files": {group: scan(args.output / group) for group in INPUT_GROUPS},
+    })
+
+
+def checked_inputs(path: Path, expected_commit: str) -> dict:
+    identity = source_identity(expected_commit)
+    record = json.loads((path / "BUILD-INPUTS.json").read_text(encoding="utf-8"))
+    if any(record.get(key) != value for key, value in identity.items()) or record.get("version") != VERSION:
+        raise ValueError("Build inputs belong to a different source or product version")
+    archive_digest = hashlib.sha256(git("archive", "--format=zip", identity["source_commit"])).hexdigest()
+    if record.get("source_archive_sha256") != archive_digest:
+        raise ValueError("Build inputs do not match the Git source archive")
+    for group in INPUT_GROUPS:
+        if not (path / group).is_dir() or not record["files"].get(group) or scan(path / group) != record["files"][group]:
+            raise ValueError(f"Build input differs from its manifest: {group}")
+    return record
+
+
 def checked_tools(args) -> dict:
     tools = {"@electron/asar": (args.asar_tools, "4.3.4"), "@electron/fuses": (args.fuse_tools, "1.8.0")}
     for name, (directory, expected) in tools.items():
@@ -143,6 +232,8 @@ def copy_webui(frontend: Path, backend: Path) -> None:
 
 
 def backend_inventory(backend: Path) -> tuple[set[str], dict[str, str]]:
+    from PyInstaller.archive.readers import CArchiveReader
+
     reader = CArchiveReader(str(backend / BACKEND))
     pyz_name = next(name for name in reader.toc if name.endswith(".pyz"))
     modules = set(reader.open_embedded_archive(pyz_name).toc)
@@ -169,7 +260,7 @@ def backend_inventory(backend: Path) -> tuple[set[str], dict[str, str]]:
     return modules, {name: metadata.version(name) for name in sorted(package_names)}
 
 
-def copy_licenses(target: Path, packages: dict[str, str]) -> None:
+def copy_licenses(target: Path, packages: dict[str, str], frontend_notices: Path) -> None:
     notices = target / "ThirdPartyLicenses"
     for name in sorted(packages.keys() | {"pyinstaller"}):
         distribution = metadata.distribution(name)
@@ -186,11 +277,7 @@ def copy_licenses(target: Path, packages: dict[str, str]) -> None:
     python_core = notices / "python" / "CPython"
     python_core.mkdir(parents=True)
     shutil.copyfile(license_file, python_core / "LICENSE.txt")
-    for name in ("react", "react-dom", "scheduler", "three"):
-        source = ROOT / "frontend/node_modules" / name / "LICENSE"
-        dest = notices / "frontend" / name / "LICENSE"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, dest)
+    shutil.copytree(frontend_notices, notices / "frontend")
     (notices / "README.txt").write_text(
         "Electron and Chromium license notices are in LICENSE and LICENSES.chromium.html at the application root.\n"
         "Frontend and Python notices are included here. Font licenses and their index are under resources/backend/webui/fonts.\n",
@@ -199,20 +286,21 @@ def copy_licenses(target: Path, packages: dict[str, str]) -> None:
 
 
 def assemble(args) -> None:
+    check_product_version()
+    provenance = checked_inputs(args.inputs, args.source_commit)
+    backend = args.inputs / "backend"
+    frontend = args.inputs / "frontend"
+    frontend_notices = args.inputs / "frontend-licenses"
+    guide = ROOT / USER_GUIDE
     tool_versions = checked_tools(args)
-    target = args.output / args.portable
+    target = args.output / PORTABLE
     if args.output.exists() != args.verify_existing:
         raise FileExistsError("Choose a new release directory for assembly, or an existing RC for verification")
     if args.verify_existing and (args.output / "RELEASE-FILE-MANIFEST.json").exists():
         raise FileExistsError("The portable directory already has an assembly manifest")
-    if not re.fullmatch(r"[0-9a-f]{40}", args.source_commit):
-        raise ValueError("Source commit must be a full Git SHA-1")
-    approved = json.loads((ROOT / "packaging/electron/package-lock.json").read_text(encoding="utf-8"))
-    if approved["packages"]["node_modules/electron"]["version"] != ELECTRON_VERSION:
-        raise ValueError("Electron archive does not match the source lock")
     if sys.version_info[:3] != (3, 14, 4):
         raise ValueError("Expected Python 3.14.4 freeze toolchain")
-    modules, versions = backend_inventory(args.backend)
+    modules, versions = backend_inventory(backend)
     packaged_backend = target / "resources/backend"
     if args.verify_existing:
         if sha(args.electron_zip) != ELECTRON_ZIP_SHA256:
@@ -224,24 +312,24 @@ def assemble(args) -> None:
                 with upstream.open(entry) as stream:
                     if sha(target / entry.filename) != hashlib.file_digest(stream, "sha256").hexdigest():
                         raise ValueError(f"Modified upstream Electron runtime: {entry.filename}")
-        expected_backend = scan(args.backend)
+        expected_backend = provenance["files"]["backend"]
         actual_backend = scan(packaged_backend)
         non_web = {name: value for name, value in actual_backend.items()
                    if not name.startswith("webui/") and name != "webui.manifest.json"}
-        if non_web != expected_backend or scan(packaged_backend / "webui") != scan(ROOT / "frontend/dist"):
+        if non_web != expected_backend or scan(packaged_backend / "webui") != provenance["files"]["frontend"]:
             raise ValueError("Frozen backend or production frontend drifted")
     else:
         target.mkdir(parents=True)
         extract_runtime(args.electron_zip, target)
-        shutil.copytree(args.backend, packaged_backend, ignore=shutil.ignore_patterns("BUILD_INFO.json"))
-        copy_webui(ROOT / "frontend/dist", packaged_backend)
+        shutil.copytree(backend, packaged_backend)
+        copy_webui(frontend, packaged_backend)
 
     with TemporaryDirectory(prefix="matrix-app-") as temporary:
         app = Path(temporary)
         for name in APP_CODE:
             shutil.copyfile(ROOT / "packaging/electron" / name, app / name)
         json_file(app / "package.json", {
-            "name": "material-matrix", "productName": "MATERIAL MATRIX", "version": args.version,
+            "name": "material-matrix", "productName": "MATERIAL MATRIX", "version": VERSION,
             "main": "main.js", "private": True,
         })
         command = [
@@ -259,18 +347,29 @@ def assemble(args) -> None:
     if args.verify_existing:
         with TemporaryDirectory(prefix="matrix-rc-docs-") as scratch:
             expected_docs = Path(scratch)
-            copy_licenses(expected_docs, versions)
+            copy_licenses(expected_docs, versions, frontend_notices)
             if scan(expected_docs / "ThirdPartyLicenses") != scan(target / "ThirdPartyLicenses"):
                 raise ValueError("Third-party notice tree differs from expected license files")
-        if sha(target / "请先阅读.md") != sha(args.readme):
+        if sha(target / "请先阅读.md") != sha(guide):
             raise ValueError("User guide differs from source")
     else:
-        copy_licenses(target, versions)
-        shutil.copyfile(args.readme, target / "请先阅读.md")
+        copy_licenses(target, versions, frontend_notices)
+        shutil.copyfile(guide, target / "请先阅读.md")
     inventory = scan(target)
-    json_file(args.output / "RELEASE-FILE-MANIFEST.json", inventory)
+    if checked_inputs(args.inputs, args.source_commit) != provenance:
+        raise ValueError("Build provenance changed during assembly")
+    for group, prefix in (("backend", "resources/backend/"), ("frontend", "resources/backend/webui/"),
+                          ("frontend-licenses", "ThirdPartyLicenses/frontend/")):
+        if any(inventory.get(prefix + name) != spec for name, spec in provenance["files"][group].items()):
+            raise ValueError(f"Packaged files differ from build input: {group}")
+    manifest = args.output / "RELEASE-FILE-MANIFEST.json"
+    json_file(manifest, inventory)
     json_file(args.output / "BUILD-INFO.json", {
-        "source_commit": args.source_commit, "version": args.version,
+        "source_commit": provenance["source_commit"], "source_tree": provenance["source_tree"],
+        "version": VERSION, "zip_name": ZIP_NAME, "portable_directory": PORTABLE,
+        "source_archive_sha256": provenance["source_archive_sha256"],
+        "build_inputs_sha256": sha(args.inputs / "BUILD-INPUTS.json"),
+        "release_file_manifest_sha256": sha(manifest),
         "electron": ELECTRON_VERSION, "electron_zip_sha256": ELECTRON_ZIP_SHA256,
         "electron_packaging_tools": tool_versions, "electron_fuses": audit["fuses"],
         "asar_app_files": sorted(APP_CODE | {"package.json"}), "python": sys.version.split()[0],
@@ -286,28 +385,41 @@ def assemble(args) -> None:
 
 
 def seal(args) -> None:
-    target = args.output / args.portable
-    expected = json.loads((args.output / "RELEASE-FILE-MANIFEST.json").read_text(encoding="utf-8"))
+    check_product_version()
+    provenance = checked_inputs(args.inputs, args.source_commit)
+    target = args.output / PORTABLE
+    manifest = args.output / "RELEASE-FILE-MANIFEST.json"
+    info = json.loads((args.output / "BUILD-INFO.json").read_text(encoding="utf-8"))
+    expected_info = {
+        "source_commit": provenance["source_commit"], "source_tree": provenance["source_tree"],
+        "source_archive_sha256": provenance["source_archive_sha256"],
+        "build_inputs_sha256": sha(args.inputs / "BUILD-INPUTS.json"),
+        "release_file_manifest_sha256": sha(manifest), "version": VERSION,
+        "zip_name": ZIP_NAME, "portable_directory": PORTABLE,
+    }
+    if any(info.get(key) != value for key, value in expected_info.items()):
+        raise ValueError("Assembly metadata does not match the verified release inputs")
+    expected = json.loads(manifest.read_text(encoding="utf-8"))
     if scan(target) != expected:
         raise ValueError("Portable files changed after assembly")
-    final_zip = args.output / args.zip_name
+    final_zip = args.output / ZIP_NAME
     with zipfile.ZipFile(final_zip, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as writer:
         for name in expected:
-            writer.write(target / name, arcname=args.portable + "/" + name)
+            writer.write(target / name, arcname=PORTABLE + "/" + name)
     with zipfile.ZipFile(final_zip) as reader:
         names = reader.namelist()
-        if len(names) != len(set(names)) or set(names) != {args.portable + "/" + name for name in expected}:
+        if len(names) != len(set(names)) or set(names) != {PORTABLE + "/" + name for name in expected}:
             raise ValueError("ZIP does not match the approved release file set")
         for name in names:
             permitted(name)
-            entry = expected[name.removeprefix(args.portable + "/")]
+            entry = expected[name.removeprefix(PORTABLE + "/")]
             with reader.open(name) as stream:
                 if reader.getinfo(name).file_size != entry["bytes"] or (
                     hashlib.file_digest(stream, "sha256").hexdigest() != entry["sha256"]
                 ):
                     raise ValueError(f"ZIP payload hash differs: {name}")
     digest = sha(final_zip)
-    (args.output / "SHA256SUMS.txt").write_text(f"{digest}  {args.zip_name}\n", encoding="ascii")
+    (args.output / "SHA256SUMS.txt").write_text(f"{digest}  {ZIP_NAME}\n", encoding="ascii")
     print(json.dumps({
         "zip_path": str(final_zip), "zip_bytes": final_zip.stat().st_size, "sha256": digest,
         "extracted_files": len(expected), "extracted_bytes": sum(row["bytes"] for row in expected.values()),
@@ -318,24 +430,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     stages = parser.add_subparsers(required=True)
 
-    def release_options(stage):
-        stage.add_argument("--version", default=VERSION, help="Application version recorded in package.json")
-        stage.add_argument("--portable", default=PORTABLE, help="Portable directory and ZIP root name")
-        stage.add_argument("--zip-name", default=ZIP_NAME, help="Sealed archive file name")
-        stage.add_argument("--readme", type=Path,
-                           default=ROOT / "packaging/windows/README-PORTABLE-RC1.md",
-                           help="User guide copied into the portable directory")
+    inputs = stages.add_parser("build-inputs", help="build recorded inputs from a clean Git snapshot")
+    inputs.add_argument("--source-commit", required=True)
+    inputs.add_argument("--output", type=Path, required=True)
+    inputs.set_defaults(run=build_inputs)
 
     build = stages.add_parser("assemble")
-    for name in ("backend", "electron-zip", "asar-tools", "fuse-tools", "output"):
+    for name in ("inputs", "electron-zip", "asar-tools", "fuse-tools", "output"):
         build.add_argument("--" + name, type=Path, required=True)
     build.add_argument("--source-commit", required=True)
-    build.add_argument("--verify-existing", action="store_true", help="verify an unsealed assembly without changing runtime files")
-    release_options(build)
+    build.add_argument("--verify-existing", action="store_true", help="verify an unsealed assembly")
     build.set_defaults(run=assemble)
     finish = stages.add_parser("seal")
+    finish.add_argument("--inputs", type=Path, required=True)
     finish.add_argument("--output", type=Path, required=True)
-    release_options(finish)
+    finish.add_argument("--source-commit", required=True)
     finish.set_defaults(run=seal)
     args = parser.parse_args()
     args.run(args)

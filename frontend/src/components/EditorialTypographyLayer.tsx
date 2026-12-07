@@ -25,15 +25,6 @@ interface EditorialTypographyLayerProps {
   readonly active: boolean;
 }
 
-const TEAM_MEMBERS_ORDERED = [
-  '王建渝',
-  '艾安旭',
-  '刘雨恒',
-  '李岩松',
-  '王章策',
-  '平怀霖',
-] as const;
-
 const MIND_MODES_HORIZONTAL = [
   'Human Player',
   'Linear Q-learning',
@@ -330,13 +321,9 @@ export const EditorialTypographyLayer = forwardRef<
           <div ref={act3InnerRef} className="editorial-act__motion">
             <div className="editorial-about">
               <h2 className="editorial-about__title">ABOUT</h2>
-              <p className="editorial-about__label">TEAM MEMBERS</p>
-              <ul className="editorial-about__members" aria-label="团队成员名单">
-                {TEAM_MEMBERS_ORDERED.map((name) => (
-                  <li key={name} className="editorial-about__member">
-                    {name}
-                  </li>
-                ))}
+              <p className="editorial-about__label">Project Lead</p>
+              <ul className="editorial-about__members" aria-label="项目负责人：Disccc">
+                <li className="editorial-about__member">Disccc</li>
               </ul>
               <a
                 ref={githubLinkRef}

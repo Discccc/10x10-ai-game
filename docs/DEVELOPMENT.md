@@ -23,3 +23,5 @@ node --test packaging/electron/tests/storage.test.js
 后端运行器仅允许 Python 套件使用本地回环连接，清除子进程继承的常见服务凭据，并跳过访问真实供应商的历史手工脚本。克隆仓库后请用此入口执行回归。旧课程检查点的逐字节比对仅在本地提供相应训练原件时运行，常规回归始终校验仓库中的六个冻结模型和清单。
 
 接口见 [API 契约](api/)，统计结果见 [实验说明](experiments/DATA03_RESEARCH_FINDINGS.md)，便携构建输入见 [发行构建手册](../packaging/BUILD-REPRODUCE.md)。
+
+候选源码统一使用产品版本 2.0.0。Web 包版本和棋盘状态版本独立。Windows 打包请走 [干净 Git 快照构建入口](../packaging/BUILD-REPRODUCE.md)，日常运行的 frontend/dist 用于本地开发验证。
