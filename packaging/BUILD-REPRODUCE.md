@@ -39,4 +39,4 @@ $release = 'release-out/v2.0.0'
 
 ## 验收
 
-在干净 Windows x64 环境完整解压。执行 [冻结后端冒烟](windows/tests/frozen-smoke.py)、[便携版验收](electron/tests/portable-acceptance.cjs)及[开发回归](../docs/DEVELOPMENT.md)。比对源码树和逐文件摘要，记录全部真实验证覆盖、Authenticode 状态及用户界面结果。由权利人批准的发布授权与验收结果是对外分发的前提。
+在干净 Windows 10 或 Windows 11 x64 环境完整解压。游戏运行时使用系统 Universal CRT，随包保留 Python 和 NumPy 提供的 Visual C++ 运行库及声明。执行 [冻结后端冒烟](windows/tests/frozen-smoke.py)、[便携版验收](electron/tests/portable-acceptance.cjs)及[开发回归](../docs/DEVELOPMENT.md)。比对源码树和逐文件摘要，记录全部真实验证覆盖、Authenticode 状态及用户界面结果。由权利人批准的发布授权与验收结果是对外分发的前提。

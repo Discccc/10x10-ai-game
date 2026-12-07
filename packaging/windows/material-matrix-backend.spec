@@ -35,6 +35,14 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# Windows 10 and later supply the Universal CRT and its API-set forwarders.
+# Keep the app-local Visual C++ runtimes provided by CPython and NumPy.
+a.binaries = [
+    entry for entry in a.binaries
+    if Path(entry[0]).name.lower() != "ucrtbase.dll"
+    and not Path(entry[0]).name.lower().startswith("api-ms-win-")
+]
+
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="material-matrix-backend",

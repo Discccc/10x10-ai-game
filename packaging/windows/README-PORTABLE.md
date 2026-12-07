@@ -1,6 +1,6 @@
 # MATERIAL MATRIX Windows Portable v2.0.0
 
-适用于 Windows x64。内含运行时与游戏引擎，解压后可直接运行，无需另装 Python、Node.js 或开发工具。请先完整解压 ZIP，再打开解压目录中的 MATERIAL-MATRIX.exe。移动软件时，请移动整个目录并保留 resources 等子目录。软件首次启动需要等待本地引擎就绪。请解压到真实文件夹，不要通过快捷方式、目录联接或符号链接启动。
+适用于 Windows 10 或 Windows 11 x64，需要系统自带的 Universal CRT。内含运行时与游戏引擎，解压后可直接运行，无需另装 Python、Node.js 或开发工具。请先完整解压 ZIP，再打开解压目录中的 MATERIAL-MATRIX.exe。移动软件时，请移动整个目录并保留 resources 等子目录。软件首次启动需要等待本地引擎就绪。请解压到真实文件夹，不要通过快捷方式、目录联接或符号链接启动。
 
 ## 游玩
 
@@ -45,5 +45,7 @@
 项目地址 https://github.com/Discccc/10x10-ai-game
 
 项目自有代码及其软件文档的 MIT 许可见随包 `LICENSE-MATERIAL-MATRIX.txt`。根目录 `LICENSE` 与 `LICENSES.chromium.html` 为 Electron 和 Chromium 的第三方声明，其余第三方声明及字体许可位置见 `ThirdPartyLicenses/README.txt`。
+
+随 Python 和 NumPy 提供的 Microsoft Visual C++ 运行库仅供在 Microsoft Windows 上运行本软件。拟再分发时须遵守原版权及分发条件，保留声明与权利标识。原始条款见 `ThirdPartyLicenses/python/CPython/LICENSE.txt` 的 Windows 部分及 [Microsoft 分发说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)。
 
 **Project Lead | Disccc** · 项目负责人：Disccc
