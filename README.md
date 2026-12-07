@@ -4,7 +4,7 @@
 <p align="center">在 10×10 棋盘上放置和消除方块，也可以把棋盘交给 AI，打开 X-RAY 观察每一步决策。</p>
 
 <p align="center">
-  <img alt="v2.0.0 · 源码候选" src="https://img.shields.io/badge/v2.0.0-Source%20Candidate-6b7280">
+  <img alt="v2.0.0 · 正式发行" src="https://img.shields.io/badge/v2.0.0-Released-22863a">
   <img alt="React · Three.js" src="https://img.shields.io/badge/React-Three.js-2563eb">
   <img alt="Python · FastAPI" src="https://img.shields.io/badge/Python-FastAPI-047857">
 </p>
@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <strong>Windows x64 便携版 · 正式发布待确认</strong><br>
-  <a href="https://github.com/Discccc/10x10-ai-game/releases">查看 GitHub Releases</a> · <a href="#download--run">从源码启动</a>
+  <strong>Windows x64 便携版 · v2.0.0</strong><br>
+  <a href="https://github.com/Discccc/10x10-ai-game/releases/download/v2.0.0/MATERIAL-MATRIX-v2.0.0-Windows-Portable.zip">下载 Windows 便携版</a> · <a href="https://github.com/Discccc/10x10-ai-game/releases/tag/v2.0.0">查看正式发行说明</a> · <a href="#download--run">从源码启动</a>
 </p>
 
 ## Overview
@@ -69,7 +69,7 @@
 - **Windows 便携运行** 将前端、Python 本地引擎和六个 Q-learning 模型打包在一起。API Key 默认仅保留到本次软件退出，用户主动选择记住密钥后，Windows 版使用 DPAPI 加密保存。
 - **决策追踪与纠错** 在 X-RAY 中展示实际工具调用数、输出预算、截断、拒绝和重试信息。后端校验每次决策的单次落子工具调用，在尝试次数与时限内纠错，达到限额时结束该次决策。在线延迟及 Token 用量随厂商、模型和推理档位变化。密钥按 Provider 与端点隔离，切换目标不会沿用原端点的密钥。
 
-[v2.0.0 发行说明候选](docs/RELEASE-NOTES-v2.0.0.md) · [LLM API 契约](docs/api/MM-P2-LLM_API_CONTRACT.md)
+[v2.0.0 正式发行说明](https://github.com/Discccc/10x10-ai-game/releases/tag/v2.0.0) · [LLM API 契约](docs/api/MM-P2-LLM_API_CONTRACT.md)
 
 ## Architecture
 
@@ -107,9 +107,13 @@ flowchart TB
 
 ### Windows Portable
 
-RC3 已完成本地便携版验收，v2.0.0 正式 Release 尚未创建，获准发布后将在 [GitHub Releases](https://github.com/Discccc/10x10-ai-game/releases) 提供。取得便携 ZIP 后核对随附的 SHA-256，完整解压，双击 `MATERIAL-MATRIX.exe`。移动软件时请保留整个解压目录。历史 RC3 未经 Authenticode 签名，Windows 首次运行可能显示来源提示。
+下载 [Windows x64 便携 ZIP](https://github.com/Discccc/10x10-ai-game/releases/download/v2.0.0/MATERIAL-MATRIX-v2.0.0-Windows-Portable.zip) 和 [SHA256SUMS.txt](https://github.com/Discccc/10x10-ai-game/releases/download/v2.0.0/SHA256SUMS.txt)，核对 SHA-256 后完整解压，双击 `MATERIAL-MATRIX.exe`。移动软件时请保留整个解压目录。
+
+正式 EXE 未进行 Authenticode 数字签名，Windows 可能显示 SmartScreen 或来源提示。已在本机 Windows 11 x64 实测，Windows 10、全新 Windows 环境和其他机器尚未独立实测。
 
 进入首页后点击方块墙，待方块聚成雕塑，再点击雕塑进入模式选择。在线 LLM 模式在 LLM Studio 配置自己的 API Key，模型验证或对局可能产生费用。
+
+**已知限制 MM-KI-001。** LLM 决策耗时波动明显。部分决策可能推理过久或无法生成有效工具调用，系统会拒绝无效调用并保护游戏状态。决策速度与连续自治稳定性仍有待优化。已有观测、验证边界和后续方向见 [正式发行说明](https://github.com/Discccc/10x10-ai-game/releases/tag/v2.0.0)。
 
 [v2.0.0 便携版使用说明](packaging/windows/README-PORTABLE.md) · [历史 RC3 使用说明](packaging/windows/README-PORTABLE-RC3.md)
 
@@ -159,7 +163,7 @@ node --test packaging/electron/tests/storage.test.js
 | **v2.0.0 RC1** | 首个多厂商 Windows 便携候选，加入 LLM Studio 与凭据管理。 |
 | **v2.0.0 RC2** | 修复推理输出预算与截断分类。 |
 | **v2.0.0 RC3 · 功能冻结候选** | 加强单步工具调用约束、有限纠错及 X-RAY 诊断。 |
-| **v2.0.0 · 源码候选** | 整合公开源码、用户文档及正式产品版本配置，等待正式构建与发布。 |
+| **v2.0.0 · 正式发行** | 正式公开源码，提供 Windows x64 便携包、校验文件和发行说明。 |
 
 [完整更新日志](docs/CHANGELOG.md)
 
