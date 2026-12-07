@@ -1430,7 +1430,7 @@ export class CornerTelemetrySystem {
     this.beamMats.BL.uniforms.uPulse.value = pressureWeight * 0.2 + bootBoost + stabBoost * 0.7;
     this.labels.BL.mesh.material.opacity = reveal;
 
-    // 4. BR Magnetic Gyroscope V1.0 — mode-driven physics (Human / Q-learning / DeepSeek LLM)
+    // 4. BR Magnetic Gyroscope V1.0 — mode-driven physics (Human / Q-learning / LLM Agent)
     let targetSpeed = 1.0;
     let targetLift = 0.0;
     let targetFocus = 0.0;
@@ -1468,7 +1468,7 @@ export class CornerTelemetrySystem {
         targetFocus = 0.14;
       }
     } else {
-      // DeepSeek LLM Agent event-driven phases
+      // Universal LLM Agent event-driven phases
       if (this.llmPhase === 'THINKING') {
         targetSpeed = 4.2;
         targetLift = 0.92;

@@ -310,7 +310,7 @@ export const LLM_TRACE_LABELS = {
   inputVersion: 'INPUT VERSION · 决策输入版本',
   liveVersion: 'LIVE VERSION · 当前棋盘版本',
   readOnly: 'READ-ONLY · 只读观察',
-  waiting: 'AWAITING SDK · 等待模型返回',
+  waiting: 'AWAITING MODEL · 等待模型返回',
   noDecision: 'AWAITING DECISION · 等待决策受理',
   noEvents: 'AWAITING EVENTS · 等待事件',
   unavailableValue: '— 不可用',

@@ -9,6 +9,7 @@ import type {
   BackendDecision,
   BackendMove,
   BackendPieceShape,
+  LlmBinding,
   QModelIdentity,
 } from './gameApiClient';
 import { smoothstep } from './rippleDeconstruction';
@@ -92,6 +93,7 @@ export interface XRayObservationContext {
   readonly lifecycleId: string | null;
   readonly mode: FormalGameMode | null;
   readonly model: QModelIdentity | null;
+  readonly llm: LlmBinding | null;
   readonly stateVersion: number | null;
   readonly successfulSteps: number;
   readonly controlRevision: number | null;
@@ -159,6 +161,7 @@ export const EMPTY_XRAY_OBSERVATION: XRayObservationContext = Object.freeze({
   lifecycleId: null,
   mode: null,
   model: null,
+  llm: null,
   stateVersion: null,
   successfulSteps: 0,
   controlRevision: null,
@@ -192,6 +195,7 @@ export function buildXRayObservationContext(
     lifecycleId: session.lifecycle_id,
     mode: session.mode,
     model: session.model ?? null,
+    llm: session.llm ?? null,
     stateVersion: session.state_version,
     successfulSteps: session.successful_steps,
     controlRevision: session.control_revision,

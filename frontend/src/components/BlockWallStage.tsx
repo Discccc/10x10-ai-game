@@ -31,6 +31,9 @@ import {
   type GameplayTelemetryEvent,
   type GameplayTelemetrySnapshot,
   type HoveredPieceInfo,
+  type LlmStudioDiagnostics,
+  type LlmStudioSnapshot,
+  type LlmValidationCheck,
   type LogicalBoardCoord,
   type MatchSessionStatusSnapshot,
   type ModeEntryScreenProjection,
@@ -63,10 +66,8 @@ import {
   type XRayDiagnostics,
   type XRayUiSnapshot,
 } from '../engine/BlockWallEngine';
-import {
-  MODE_ENTRY_PIECES,
-  type ModeEntryPieceMapping,
-} from '../engine/wallBlueprint';
+import { MODE_ENTRY_PIECES, type ModeEntryPieceMapping } from '../engine/wallBlueprint';
+import type { LlmPersonalDataConfirmAction } from '../engine/llmStudio';
 import { CLUSTER_CONFIG } from '../engine/floatingCluster';
 import { MODE_SELECTION_CONFIG } from '../engine/modeSelection';
 import {
@@ -93,6 +94,35 @@ export interface StageEngineActions {
   readonly hoverEvolutionModel: (modelId: QModelId | null) => void;
   readonly selectEvolutionModel: (modelId: QModelId) => boolean;
   readonly confirmEvolutionModel: () => Promise<boolean>;
+  readonly enterLlmStudio: () => boolean;
+  readonly exitLlmStudio: () => boolean;
+  readonly retryLlmCatalog: () => void;
+  readonly selectLlmProvider: (providerId: string) => boolean;
+  readonly selectLlmCatalogModel: (modelId: string) => boolean;
+  readonly setLlmModelId: (value: string) => void;
+  readonly setLlmUseCustomBaseUrl: (enabled: boolean) => void;
+  readonly setLlmCustomBaseUrl: (value: string) => void;
+  readonly setLlmAllowCustomEndpoint: (allowed: boolean) => void;
+  readonly setLlmApiKey: (value: string) => void;
+  readonly commitLlmApiKeyBlur: () => void;
+  readonly setLlmRememberKey: (checked: boolean) => Promise<void>;
+  readonly startEditLlmSavedKey: () => void;
+  readonly setLlmDraftApiKey: (value: string) => void;
+  readonly cancelEditLlmSavedKey: () => void;
+  readonly saveEditedLlmKey: () => Promise<boolean>;
+  readonly clearCurrentLlmCredential: () => Promise<void>;
+  readonly requestLlmDataConfirmAction: (action: LlmPersonalDataConfirmAction) => void;
+  readonly cancelLlmDataConfirmAction: () => void;
+  readonly confirmLlmDataAction: () => Promise<void>;
+  readonly setLlmReasoningEffort: (effort: string | null) => void;
+  readonly setLlmAllowBillableProbe: (allowed: boolean) => void;
+  readonly validateLlmConfiguration: (check: LlmValidationCheck) => Promise<boolean>;
+  readonly requestLlmUnifiedValidation: () => Promise<boolean>;
+  readonly requestLlmToolsValidation: () => boolean;
+  readonly confirmLlmBillableValidation: () => Promise<boolean>;
+  readonly cancelLlmBillableConfirm: () => void;
+  readonly confirmLlmConfiguration: () => Promise<boolean>;
+  readonly changeModelFromGameplay: () => boolean;
   readonly initializeMatch: () => Promise<CreateGameApiResult>;
   readonly projectGameplayPoint: (x: number, y: number, z: number) => readonly [number, number];
   readonly restartMatch: () => void;
@@ -284,6 +314,11 @@ export interface BlockWallControlApi {
   readonly getEvolutionLabState: () => EvolutionLabSnapshot;
   readonly getEvolutionLabDiagnostics: () => EvolutionLabDiagnostics;
   readonly retryEvolutionCatalog: () => void;
+  // Phase II MM-P2-FE-01 Universal LLM Studio Read-Only Diagnostics (ZERO secret exposure)
+  readonly getLlmStudioState: () => LlmStudioSnapshot;
+  readonly getLlmStudioDiagnostics: () => LlmStudioDiagnostics;
+  readonly retryLlmCatalog: () => void;
+  readonly changeModelFromGameplay: () => boolean;
   // MC-009-P3.1 X-RAY Read-Only Diagnostics & Controls
   readonly getXRayConfig: () => ReturnType<BlockWallEngine['getXRayConfig']>;
   readonly getXRayState: () => XRayUiSnapshot;
@@ -306,6 +341,7 @@ interface BlockWallStageProps {
   readonly onStateChange: (state: WallState, origin: DeconstructOrigin | null) => void;
   readonly onModeSelectionChange: (snapshot: ModeSelectionStateSnapshot) => void;
   readonly onEvolutionLabChange: (snapshot: EvolutionLabSnapshot) => void;
+  readonly onLlmStudioChange: (snapshot: LlmStudioSnapshot) => void;
   readonly onXRayChange: (snapshot: XRayUiSnapshot) => void;
   readonly onGameplayTelemetryChange: (snapshot: GameplayTelemetrySnapshot) => void;
   readonly onMatchSessionChange: (snapshot: MatchSessionStatusSnapshot) => void;
@@ -330,6 +366,7 @@ export function BlockWallStage({
   onStateChange,
   onModeSelectionChange,
   onEvolutionLabChange,
+  onLlmStudioChange,
   onXRayChange,
   onGameplayTelemetryChange,
   onMatchSessionChange,
@@ -355,6 +392,7 @@ export function BlockWallStage({
   const onStateRef = useRef(onStateChange);
   const onModeSelectionRef = useRef(onModeSelectionChange);
   const onEvolutionLabRef = useRef(onEvolutionLabChange);
+  const onLlmStudioRef = useRef(onLlmStudioChange);
   const onXRayRef = useRef(onXRayChange);
   const onGameplayTelemetryRef = useRef(onGameplayTelemetryChange);
   const onMatchSessionRef = useRef(onMatchSessionChange);
@@ -378,6 +416,7 @@ export function BlockWallStage({
   onStateRef.current = onStateChange;
   onModeSelectionRef.current = onModeSelectionChange;
   onEvolutionLabRef.current = onEvolutionLabChange;
+  onLlmStudioRef.current = onLlmStudioChange;
   onXRayRef.current = onXRayChange;
   onGameplayTelemetryRef.current = onGameplayTelemetryChange;
   onMatchSessionRef.current = onMatchSessionChange;
@@ -435,6 +474,7 @@ export function BlockWallStage({
       onStateChange: (state, origin) => onStateRef.current(state, origin),
       onModeSelectionChange: (snapshot) => onModeSelectionRef.current(snapshot),
       onEvolutionLabChange: (snapshot) => onEvolutionLabRef.current(snapshot),
+      onLlmStudioChange: (snapshot) => onLlmStudioRef.current(snapshot),
       onXRayChange: (snapshot) => onXRayRef.current(snapshot),
       onGameplayTelemetryChange: (snapshot) => onGameplayTelemetryRef.current(snapshot),
       onMatchSessionChange: (snapshot) => onMatchSessionRef.current(snapshot),
@@ -461,6 +501,35 @@ export function BlockWallStage({
       hoverEvolutionModel: (modelId) => engine.hoverEvolutionModel(modelId),
       selectEvolutionModel: (modelId) => engine.selectEvolutionModel(modelId),
       confirmEvolutionModel: () => engine.confirmEvolutionModel(),
+      enterLlmStudio: () => engine.enterLlmStudio(),
+      exitLlmStudio: () => engine.exitLlmStudio(),
+      retryLlmCatalog: () => engine.retryLlmCatalog(),
+      selectLlmProvider: (providerId) => engine.selectLlmProvider(providerId),
+      selectLlmCatalogModel: (modelId) => engine.selectLlmCatalogModel(modelId),
+      setLlmModelId: (value) => engine.setLlmModelId(value),
+      setLlmUseCustomBaseUrl: (enabled) => engine.setLlmUseCustomBaseUrl(enabled),
+      setLlmCustomBaseUrl: (value) => engine.setLlmCustomBaseUrl(value),
+      setLlmAllowCustomEndpoint: (allowed) => engine.setLlmAllowCustomEndpoint(allowed),
+      setLlmApiKey: (value) => engine.setLlmApiKey(value),
+      commitLlmApiKeyBlur: () => engine.commitLlmApiKeyBlur(),
+      setLlmRememberKey: (checked) => engine.setLlmRememberKey(checked),
+      startEditLlmSavedKey: () => engine.startEditLlmSavedKey(),
+      setLlmDraftApiKey: (value) => engine.setLlmDraftApiKey(value),
+      cancelEditLlmSavedKey: () => engine.cancelEditLlmSavedKey(),
+      saveEditedLlmKey: () => engine.saveEditedLlmKey(),
+      clearCurrentLlmCredential: () => engine.clearCurrentLlmCredential(),
+      requestLlmDataConfirmAction: (action) => engine.requestLlmDataConfirmAction(action),
+      cancelLlmDataConfirmAction: () => engine.cancelLlmDataConfirmAction(),
+      confirmLlmDataAction: () => engine.confirmLlmDataAction(),
+      setLlmReasoningEffort: (effort) => engine.setLlmReasoningEffort(effort),
+      setLlmAllowBillableProbe: (allowed) => engine.setLlmAllowBillableProbe(allowed),
+      validateLlmConfiguration: (check) => engine.validateLlmConfiguration(check),
+      requestLlmUnifiedValidation: () => engine.requestLlmUnifiedValidation(),
+      requestLlmToolsValidation: () => engine.requestLlmToolsValidation(),
+      confirmLlmBillableValidation: () => engine.confirmLlmBillableValidation(),
+      cancelLlmBillableConfirm: () => engine.cancelLlmBillableConfirm(),
+      confirmLlmConfiguration: () => engine.confirmLlmConfiguration(),
+      changeModelFromGameplay: () => engine.changeModelFromGameplay(),
       initializeMatch: () => engine.initializeMatch(),
       projectGameplayPoint: (x, y, z) => engine.projectGameplayPoint(x, y, z),
       restartMatch: () => void engine.restartMatch(),
@@ -631,6 +700,10 @@ export function BlockWallStage({
       getEvolutionLabState: () => engine.getEvolutionLabState(),
       getEvolutionLabDiagnostics: () => engine.getEvolutionLabDiagnostics(),
       retryEvolutionCatalog: () => engine.retryEvolutionCatalog(),
+      getLlmStudioState: () => engine.getLlmStudioState(),
+      getLlmStudioDiagnostics: () => engine.getLlmStudioDiagnostics(),
+      retryLlmCatalog: () => engine.retryLlmCatalog(),
+      changeModelFromGameplay: () => engine.changeModelFromGameplay(),
       getXRayConfig: () => engine.getXRayConfig(),
       getXRayState: () => engine.getXRayState(),
       getXRayDiagnostics: () => engine.getXRayDiagnostics(),
@@ -664,7 +737,7 @@ export function BlockWallStage({
               ? 'MANUAL SPATIAL PLAY'
               : entry.mode === 'q_learning'
                 ? 'VALUE-BASED RL'
-                : 'TOOL-CALLING AGENT';
+                : 'MULTI-PROVIDER LLM';
           return (
             <div
               key={entry.pieceId}

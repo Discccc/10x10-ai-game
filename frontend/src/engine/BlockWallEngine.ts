@@ -133,9 +133,13 @@ import {
   countOccupiedBoardCells,
   createRealGameSession,
   closeRealGameSession,
+  fetchLlmProviderCatalog,
   fetchQModelCatalog,
+  formatPlayerLlmError,
+  formatSafeBackendError,
   getRealGameSession,
   submitRealHumanMove,
+  validateLlmConfig,
   type BackendCreateGameResponse,
   type BackendCommit,
   type BackendGameStateSnapshot,
@@ -143,11 +147,28 @@ import {
   type BackendPieceShape,
   type CreateGameApiResult,
   type GameApiErrorCode,
+  type LlmBinding,
+  type LlmSessionConfigInput,
+  type LlmValidationCheck,
+  type LlmValidationRequest,
   type QModelCatalogItem,
   type QModelCatalogResponse,
   type QModelId,
   type QModelIdentity,
 } from './gameApiClient';
+import {
+  LlmStudioStateManager,
+  verifyCreatedLlmSessionBinding,
+  type LlmPersonalDataConfirmAction,
+  type LlmStudioDiagnostics,
+  type LlmStudioSnapshot,
+} from './llmStudio';
+import {
+  createDefaultLlmConfigStorageAdapter,
+  createMockSecureDesktopStorageAdapter,
+  type LlmConfigStorageAdapter,
+  type LlmCredentialScope,
+} from './llmConfigStorage';
 import {
   EVOLUTION_LAB_CONFIG,
   EvolutionLabStateManager,
@@ -349,6 +370,10 @@ export type {
   ConvergentWakeDiagnostics,
   EvolutionLabDiagnostics,
   EvolutionLabSnapshot,
+  LlmBinding,
+  LlmStudioDiagnostics,
+  LlmStudioSnapshot,
+  LlmValidationCheck,
   QModelCatalogItem,
   QModelCatalogResponse,
   QModelId,
@@ -407,6 +432,7 @@ export interface MatchSessionStatusSnapshot {
   readonly phase: 'idle' | 'booting' | 'fabricating' | 'refilling' | 'ready' | 'error';
   readonly mode: FormalGameMode | null;
   readonly model: QModelIdentity | null;
+  readonly llm: LlmBinding | null;
   readonly gameId: string | null;
   readonly isSimulated: boolean;
   readonly errorCode: GameApiErrorCode | null;
@@ -606,6 +632,7 @@ export interface BlockWallEngineOptions {
   readonly onStateChange?: (state: WallState, origin: DeconstructOrigin | null) => void;
   readonly onModeSelectionChange?: (snapshot: ModeSelectionStateSnapshot) => void;
   readonly onEvolutionLabChange?: (snapshot: EvolutionLabSnapshot) => void;
+  readonly onLlmStudioChange?: (snapshot: LlmStudioSnapshot) => void;
   readonly onXRayChange?: (snapshot: XRayUiSnapshot) => void;
   readonly onModeEntriesFrame?: (projections: readonly ModeEntryScreenProjection[]) => void;
   readonly onOrbitalReturnHintFrame?: (hint: OrbitalReturnHintFrame) => void;
@@ -676,6 +703,7 @@ export class BlockWallEngine {
   private readonly onStateChange?: (state: WallState, origin: DeconstructOrigin | null) => void;
   private readonly onModeSelectionChange?: (snapshot: ModeSelectionStateSnapshot) => void;
   private readonly onEvolutionLabChange?: (snapshot: EvolutionLabSnapshot) => void;
+  private readonly onLlmStudioChange?: (snapshot: LlmStudioSnapshot) => void;
   private readonly onXRayChange?: (snapshot: XRayUiSnapshot) => void;
   private readonly onModeEntriesFrame?: (projections: readonly ModeEntryScreenProjection[]) => void;
   private readonly onOrbitalReturnHintFrame?: (hint: OrbitalReturnHintFrame) => void;
@@ -878,6 +906,24 @@ export class BlockWallEngine {
   private lastPublishedEvolutionKey = '';
   private evolutionEnterCount = 0;
   private evolutionExitCount = 0;
+
+  // Phase II MM-P2-FE-01 / 01.2 Universal LLM Studio state, Storage Adapter, Optical Scan & In-Memory Session Config
+  private readonly llmState = new LlmStudioStateManager();
+  private llmStorage: LlmConfigStorageAdapter = createDefaultLlmConfigStorageAdapter();
+  private llmScanPlan: EvolutionScanPlan | null = null;
+  private llmHandoffPlan: EvolutionHandoffPlan | null = null;
+  private llmCatalogController: AbortController | null = null;
+  private llmValidationController: AbortController | null = null;
+  private llmConfirmController: AbortController | null = null;
+  private activeAuthoritativeLlmBinding: LlmBinding | null = null;
+  /** Strictly in-memory session config for Restart/Play Again; NEVER logged, stored, or exposed in diagnostics. */
+  private activeLlmLaunchConfig: {
+    readonly selection: Omit<LlmSessionConfigInput, 'api_key'>;
+    readonly scope: LlmCredentialScope;
+  } | null = null;
+  private lastPublishedLlmStudioKey = '';
+  private llmStudioEnterCount = 0;
+  private llmStudioExitCount = 0;
   private evolutionLocalMotionScale = 1.0;
   private readonly evolutionEntryPosScratch = new THREE.Vector3();
   private readonly evolutionEntryQuatScratch = new THREE.Quaternion();
@@ -919,6 +965,7 @@ export class BlockWallEngine {
     this.onStateChange = options.onStateChange;
     this.onModeSelectionChange = options.onModeSelectionChange;
     this.onEvolutionLabChange = options.onEvolutionLabChange;
+    this.onLlmStudioChange = options.onLlmStudioChange;
     this.onXRayChange = options.onXRayChange;
     this.onModeEntriesFrame = options.onModeEntriesFrame;
     this.onOrbitalReturnHintFrame = options.onOrbitalReturnHintFrame;
@@ -1042,6 +1089,14 @@ export class BlockWallEngine {
       this.canvas.clientHeight || 900
     );
     this.handleResize();
+
+    this.llmState.setStorageCapabilities(this.llmStorage.getCapabilities());
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
+      const mockMode = new URLSearchParams(window.location.search).get('mm_mock_storage');
+      if (mockMode) {
+        this.configureDevMockLlmStorage(mockMode);
+      }
+    }
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.canvas);
@@ -1439,6 +1494,9 @@ export class BlockWallEngine {
       this.wallState === 'EVOLUTION_SCAN_ENTER' ||
       this.wallState === 'EVOLUTION_SCAN_EXIT' ||
       this.wallState === 'EVOLUTION_HANDOFF' ||
+      this.wallState === 'LLM_SCAN_ENTER' ||
+      this.wallState === 'LLM_SCAN_EXIT' ||
+      this.wallState === 'LLM_HANDOFF' ||
       this.wallState === 'TERMINAL_ASCENSION' ||
       this.wallState === 'RESULT_TRANSITION' ||
       this.wallState === 'RESULT_EXIT_TRANSITION'
@@ -1446,6 +1504,14 @@ export class BlockWallEngine {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    const isEditableTarget = Boolean(
+      target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+    );
     if (this.wallState === 'RESULT_IDLE') {
       if (e.key === 'Escape') {
         void this.triggerTerminalExit('return_to_origin');
@@ -1453,13 +1519,19 @@ export class BlockWallEngine {
       return;
     }
     if (e.key === 'Escape') {
-      if (this.wallState === 'EVOLUTION_LAB') {
+      if (this.wallState === 'LLM_STUDIO') {
+        if (isEditableTarget && target) target.blur();
+        this.exitLlmStudio();
+      } else if (this.wallState === 'EVOLUTION_LAB') {
         this.exitEvolutionLab();
       } else if (this.wallState === 'MODE_PANEL_OPEN') {
         this.closeModePanel();
       } else {
         this.reconstructToWall();
       }
+      return;
+    }
+    if (this.wallState === 'LLM_STUDIO' || isEditableTarget) {
       return;
     }
     if (e.key === 'r' || e.key === 'R') {
@@ -1558,6 +1630,7 @@ export class BlockWallEngine {
     this.onStateChange?.(next, origin);
     this.publishModeSelectionChange();
     this.publishEvolutionLabChange();
+    this.publishLlmStudioChange();
   }
 
   private updateCanvasCursor(): void {
@@ -2096,17 +2169,24 @@ export class BlockWallEngine {
   }
 
   /**
-   * Independent Confirm action (F1.5.5 + L4.1):
+   * Independent Confirm action (F1.5.5 + L4.1 + MM-P2-FE-01):
    * - Linear Q-learning: enters EVOLUTION LAB (`EVOLUTION_SCAN_ENTER -> EVOLUTION_LAB`) with ZERO premature game creation.
-   * - Human Player / DeepSeek LLM Agent: preserves direct Phase 2 Centrifugal Release + Spiral Descent with strict model_id isolation.
+   * - LLM Agent: enters LLM STUDIO (`LLM_SCAN_ENTER -> LLM_STUDIO`) with ZERO premature game creation.
+   * - Human Player: preserves direct Phase 2 Centrifugal Release + Spiral Descent with strict model_id / llm isolation.
    */
   public confirmSelectedMode(): boolean {
     if (this.wallState !== 'MODE_PANEL_OPEN' || !this.selectedMode) return false;
     if (this.selectedMode === 'q_learning') {
+      this.abortLlmStudioRequestsAndReset(true);
       return this.enterEvolutionLab();
     }
-    // Strict §15 isolation: clear any prior Q-learning model selection / catalog / confirm state before starting Human or LLM
+    if (this.selectedMode === 'llm') {
+      this.abortEvolutionRequestsAndReset(true);
+      return this.enterLlmStudio();
+    }
+    // Strict §15 isolation: clear any prior Q-learning or LLM studio state before starting Human
     this.abortEvolutionRequestsAndReset(true);
+    this.abortLlmStudioRequestsAndReset(true);
     return this.startPhase2TransitionForMode(this.selectedMode, false);
   }
 
@@ -2468,6 +2548,1075 @@ export class BlockWallEngine {
     return true;
   }
 
+  // === Phase II MM-P2-FE-01 Universal LLM Studio Control, Validation & Authoritative Confirm API ===
+
+  private isLlmStudioWallState(): boolean {
+    return (
+      this.wallState === 'LLM_SCAN_ENTER' ||
+      this.wallState === 'LLM_STUDIO' ||
+      this.wallState === 'LLM_SCAN_EXIT' ||
+      this.wallState === 'LLM_HANDOFF'
+    );
+  }
+
+  private getCurrentLlmScanState(): {
+    readonly scanMode: LlmStudioSnapshot['scanMode'];
+    readonly scanProgress: number;
+  } {
+    if (this.wallState === 'LLM_SCAN_ENTER' && this.llmScanPlan) {
+      const dur = this.llmScanPlan.durationSec;
+      const p = dur > 0 ? THREE.MathUtils.clamp(this.llmScanPlan.elapsed / dur, 0, 1) : 1;
+      return { scanMode: 'enter', scanProgress: p };
+    }
+    if (this.wallState === 'LLM_SCAN_EXIT' && this.llmScanPlan) {
+      const dur = this.llmScanPlan.durationSec;
+      const p = dur > 0 ? THREE.MathUtils.clamp(this.llmScanPlan.elapsed / dur, 0, 1) : 1;
+      return { scanMode: 'exit', scanProgress: p };
+    }
+    if (this.wallState === 'LLM_HANDOFF' && this.llmHandoffPlan) {
+      const dur = this.llmHandoffPlan.durationSec;
+      const p = dur > 0 ? THREE.MathUtils.clamp(this.llmHandoffPlan.elapsed / dur, 0, 1) : 1;
+      return { scanMode: 'handoff', scanProgress: p };
+    }
+    return { scanMode: 'none', scanProgress: 0 };
+  }
+
+  public getLlmStudioState(): LlmStudioSnapshot {
+    const active = this.isLlmStudioWallState();
+    const interactive = this.wallState === 'LLM_STUDIO';
+    const { scanMode, scanProgress } = this.getCurrentLlmScanState();
+    return this.llmState.getSnapshot({
+      active,
+      interactive,
+      scanMode,
+      scanProgress,
+      resonanceActive: this.fieldResonance.isActive(),
+      reducedMotion: this.reducedMotionQuery.matches,
+    });
+  }
+
+  public getLlmStudioDiagnostics(): LlmStudioDiagnostics {
+    const snap = this.getLlmStudioState();
+    return {
+      catalogStatus: snap.catalogStatus,
+      providerCount: snap.providers.length,
+      selectedProviderId: snap.selectedProviderId,
+      modelId: snap.modelId,
+      isCatalogModel: snap.isCatalogModel,
+      resolvedEndpointKind: snap.resolvedEndpointKind,
+      hasApiKey: snap.hasApiKey,
+      allowCustomEndpoint: snap.allowCustomEndpoint,
+      allowBillableProbe: snap.allowBillableProbe,
+      reasoningEffort: snap.reasoningEffort,
+      staticStatus: snap.staticStatus,
+      connectionStatus: snap.connectionStatus,
+      toolsStatus: snap.toolsStatus,
+      reasoningCheck: snap.reasoningCheck,
+      validationStale: snap.validationStale,
+      confirmPhase: snap.confirmPhase,
+      scanMode: snap.scanMode,
+      scanProgress: snap.scanProgress,
+      catalogFetchCount: this.llmState.catalogFetchCount,
+      validationRunCount: this.llmState.validationRunCount,
+      lateCatalogResponsesDiscarded: this.llmState.lateCatalogResponsesDiscarded,
+      lateValidationResponsesDiscarded: this.llmState.lateValidationResponsesDiscarded,
+      lateConfirmResponsesDiscarded: this.llmState.lateConfirmResponsesDiscarded,
+      lateStorageResponsesDiscarded: this.llmState.lateStorageResponsesDiscarded,
+      mismatchedSessionsClosed: this.llmState.mismatchedSessionsClosed,
+      credentialScopeKey: snap.credentialScopeKey,
+      credentialSource: snap.credentialSource,
+      storagePersistenceMode: snap.storageCapabilities.persistenceMode,
+      authoritativeBinding: this.activeAuthoritativeLlmBinding,
+    };
+  }
+
+  /**
+   * Strictly DEV-only test hook for verifying simulated desktop storage modes offline.
+   * Compiled out in production builds (`import.meta.env.PROD`) so test mocks never ship.
+   */
+  public configureDevMockLlmStorage(mode: string): boolean {
+    if (!import.meta.env.DEV) return false;
+    if (mode === 'browser_default') {
+      this.llmStorage = createDefaultLlmConfigStorageAdapter();
+    } else if (mode === 'secure') {
+      this.llmStorage = createMockSecureDesktopStorageAdapter({
+        securePersistenceAvailable: true,
+      }).adapter;
+    } else if (mode === 'secure_preloaded') {
+      this.llmStorage = createMockSecureDesktopStorageAdapter({
+        securePersistenceAvailable: true,
+        initialPreferences: {
+          version: 1,
+          lastProviderId: 'openai',
+          providers: {
+            openai: {
+              modelId: 'gpt-5-mini',
+              useCustomBaseUrl: false,
+              customBaseUrl: null,
+              reasoningEffort: 'medium',
+            },
+          },
+        },
+        initialPersistentCredentials: {
+          'openai::https://api.openai.com/v1': 'phase2-offline-only',
+        },
+      }).adapter;
+    } else if (mode === 'unavailable') {
+      this.llmStorage = createMockSecureDesktopStorageAdapter({
+        securePersistenceAvailable: false,
+      }).adapter;
+    } else if (mode === 'save_fail') {
+      this.llmStorage = createMockSecureDesktopStorageAdapter({
+        securePersistenceAvailable: true,
+        failSavePersistent: true,
+      }).adapter;
+    } else if (mode === 'decrypt_fail') {
+      this.llmStorage = createMockSecureDesktopStorageAdapter({
+        securePersistenceAvailable: true,
+        failDecryptScopes: ['deepseek::https://api.deepseek.com'],
+        initialPersistentCredentials: {
+          'deepseek::https://api.deepseek.com': 'phase2-offline-only',
+        },
+      }).adapter;
+    } else {
+      return false;
+    }
+    this.llmState.setStorageCapabilities(this.llmStorage.getCapabilities());
+    if (this.wallState === 'LLM_STUDIO') {
+      void this.inspectCurrentLlmCredentialScope();
+    }
+    this.publishLlmStudioChange(true);
+    return true;
+  }
+
+  private publishLlmStudioChange(force = false): void {
+    if (!this.onLlmStudioChange) return;
+    const snap = this.getLlmStudioState();
+    const key = [
+      snap.active ? 1 : 0,
+      snap.interactive ? 1 : 0,
+      snap.scanMode,
+      Math.round(snap.scanProgress * 100),
+      snap.catalogStatus,
+      snap.catalogErrorMessage ?? '',
+      snap.providers.length,
+      snap.selectedProviderId ?? '',
+      snap.modelId,
+      snap.useCustomBaseUrl ? 1 : 0,
+      snap.customBaseUrl,
+      snap.resolvedEndpointKind,
+      snap.allowCustomEndpoint ? 1 : 0,
+      snap.hasApiKey ? 1 : 0,
+      snap.apiKeyLength,
+      snap.apiKeyClearSeq,
+      snap.securityNotice ?? '',
+      snap.credentialScopeKey ?? '',
+      snap.storageCapabilities.persistenceMode,
+      snap.storageCapabilities.securePersistenceAvailable ? 1 : 0,
+      snap.credentialSource,
+      snap.credentialLookupBusy ? 1 : 0,
+      snap.credentialMutationBusy ? 1 : 0,
+      snap.rememberKeyChecked ? 1 : 0,
+      snap.editingSavedKey ? 1 : 0,
+      snap.hasDraftApiKey ? 1 : 0,
+      snap.storageNotice ? `${snap.storageNotice.tone}:${snap.storageNotice.message}` : '',
+      snap.storedTempKeyCount,
+      snap.storedPersistentKeyCount,
+      snap.pendingDataConfirmAction ?? '',
+      snap.capabilities.tool_calling ?? 'null',
+      snap.capabilities.reasoning_options.join(','),
+      snap.capabilitiesSource,
+      snap.reasoningEffort ?? '',
+      snap.allowBillableProbe ? 1 : 0,
+      snap.pendingBillableConfirm ? 1 : 0,
+      snap.activeValidationCheck ?? '',
+      snap.staticStatus,
+      snap.connectionStatus,
+      snap.toolsStatus,
+      snap.unifiedValidationStatus,
+      snap.reasoningCheck,
+      snap.validationStale ? 1 : 0,
+      snap.validationErrorCode ?? '',
+      snap.validationErrorMessage ?? '',
+      snap.validationRttMs ?? '',
+      snap.confirmPhase,
+      snap.confirmErrorMessage ?? '',
+      snap.canRunUnifiedValidation ? 1 : 0,
+      snap.canConfirm ? 1 : 0,
+      snap.selectionSeq,
+      snap.resonanceSeq,
+      snap.resonanceActive ? 1 : 0,
+    ].join('|');
+    if (!force && key === this.lastPublishedLlmStudioKey) return;
+    this.lastPublishedLlmStudioKey = key;
+    this.onLlmStudioChange(snap);
+  }
+
+  private abortLlmValidationController(): void {
+    if (this.llmValidationController) {
+      this.llmValidationController.abort();
+      this.llmValidationController = null;
+    }
+    this.llmState.cancelInFlightValidation();
+  }
+
+  private abortLlmStudioRequestsAndReset(clearCredentialsAndBinding: boolean): void {
+    if (this.llmCatalogController) {
+      this.llmCatalogController.abort();
+      this.llmCatalogController = null;
+    }
+    if (this.llmValidationController) {
+      this.llmValidationController.abort();
+      this.llmValidationController = null;
+    }
+    if (this.llmConfirmController) {
+      if (this.disposed) {
+        this.llmConfirmController.abort();
+      }
+      this.llmConfirmController = null;
+    }
+    this.llmScanPlan = null;
+    this.llmHandoffPlan = null;
+    this.fieldResonance.reset();
+    this.evolutionLocalMotionScale = 1.0;
+    this.llmState.resetAll(clearCredentialsAndBinding);
+    if (clearCredentialsAndBinding) {
+      this.activeAuthoritativeLlmBinding = null;
+      this.activeLlmLaunchConfig = null;
+    }
+    this.publishLlmStudioChange(true);
+  }
+
+  public enterLlmStudio(): boolean {
+    if (
+      this.wallState !== 'MODE_PANEL_OPEN' ||
+      this.selectedMode !== 'llm' ||
+      !this.clusterRuntime
+    ) {
+      return false;
+    }
+    return this.startLlmStudioScanEnter();
+  }
+
+  private startLlmStudioScanEnter(): boolean {
+    if (!this.clusterRuntime) return false;
+    const reducedMotion = this.reducedMotionQuery.matches || this.clusterRuntime.reducedMotion;
+    this.hoveredModeEntryId = null;
+    this.returnZoneHovered = false;
+    this.returnZoneHoverAmount = 0;
+    this.pointerDown = null;
+    this.disturbance.clearPointer();
+    this.fieldResonance.reset();
+    this.llmHandoffPlan = null;
+    this.llmScanPlan = createEvolutionScanPlan('enter', reducedMotion);
+    this.llmStudioEnterCount += 1;
+
+    this.setWallState('LLM_SCAN_ENTER', null);
+    void this.loadLlmCatalog();
+    return true;
+  }
+
+  public retryLlmCatalog(): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    void this.loadLlmCatalog();
+  }
+
+  private persistCurrentPreferencesFireAndForget(): void {
+    const prefs = this.llmState.exportStoredPreferences();
+    const generation = this.llmState.credentialOpGeneration;
+    void this.llmStorage.savePreferences(prefs).then((result) => {
+      if (
+        result.status !== 'ok' && !this.disposed && this.wallState === 'LLM_STUDIO' &&
+        generation === this.llmState.credentialOpGeneration
+      ) {
+        this.llmState.setStorageNotice({ tone: 'caution', message: result.messageZh });
+        this.publishLlmStudioChange(true);
+      }
+    });
+  }
+
+  private async refreshLlmCredentialCounts(): Promise<void> {
+    const counts = await this.llmStorage.getCredentialCounts();
+    if (this.disposed) return;
+    this.llmState.updateStoredCounts(counts);
+    this.publishLlmStudioChange();
+  }
+
+  private async stashTypedKeyToSessionBeforeScopeSwitch(): Promise<void> {
+    const scope = this.llmState.getActiveCredentialScope();
+    const typedKey = this.llmState.getPrivateApiKeyForScope();
+    const snapshot = this.getLlmStudioState();
+    if (!scope || !typedKey || snapshot.credentialMutationBusy ||
+        snapshot.credentialSource === 'persistent_encrypted') return;
+    await this.llmStorage.saveSessionCredential(scope, typedKey);
+    await this.refreshLlmCredentialCounts();
+  }
+
+  private async inspectCurrentLlmCredentialScope(): Promise<void> {
+    const started = this.llmState.beginCredentialInspect();
+    this.publishLlmStudioChange(true);
+    if (!started) {
+      void this.refreshLlmCredentialCounts();
+      return;
+    }
+    const result = await this.llmStorage.inspectCredential(started.scope);
+    if (this.disposed || !this.isLlmStudioWallState()) {
+      this.llmState.lateStorageResponsesDiscarded += 1;
+      return;
+    }
+    this.llmState.applyCredentialInspectResult(started.generation, started.scope.scopeKey, result);
+    const counts = await this.llmStorage.getCredentialCounts();
+    if (!this.disposed) {
+      this.llmState.updateStoredCounts(counts);
+    }
+    this.publishLlmStudioChange(true);
+  }
+
+  private isCurrentLlmCredentialOperation(generation: number, scopeKey: string): boolean {
+    return !this.disposed && this.wallState === 'LLM_STUDIO' &&
+      generation === this.llmState.credentialOpGeneration &&
+      this.llmState.getActiveCredentialScope()?.scopeKey === scopeKey;
+  }
+
+  private async ensureLlmCredentialReadyForRequest(): Promise<boolean> {
+    const scope = this.llmState.getActiveCredentialScope();
+    const snapshot = this.getLlmStudioState();
+    if (!scope || snapshot.credentialMutationBusy || snapshot.editingSavedKey) return false;
+
+    let generation = this.llmState.credentialOpGeneration;
+    const configurationGeneration = this.llmState.validationGeneration;
+    const stillCurrent = () => this.isCurrentLlmCredentialOperation(generation, scope.scopeKey) &&
+      configurationGeneration === this.llmState.validationGeneration;
+    const typed = this.llmState.getPrivateApiKeyForScope();
+    if (typed) {
+      if (snapshot.rememberKeyChecked && snapshot.credentialSource !== 'persistent_encrypted') {
+        const saving = this.saveCurrentKeyPersistently();
+        generation = this.llmState.credentialOpGeneration;
+        if (!await saving) return false;
+      } else if (snapshot.credentialSource !== 'persistent_encrypted') {
+        const saved = await this.llmStorage.saveSessionCredential(scope, typed);
+        if (saved.status !== 'ok') {
+          if (stillCurrent()) {
+            this.llmState.setStorageNotice({ tone: 'error', message: saved.messageZh });
+            this.publishLlmStudioChange(true);
+          }
+          return false;
+        }
+      }
+      return stillCurrent();
+    }
+
+    if (!this.llmState.needsCredentialResolve()) return false;
+    const resolved = await this.llmStorage.resolveCredential(scope);
+    if (!stillCurrent()) {
+      this.llmState.lateStorageResponsesDiscarded += 1;
+      return false;
+    }
+
+    if (resolved.status !== 'found') {
+      const message =
+        resolved.status === 'decrypt_failed' || resolved.status === 'unavailable'
+          ? resolved.messageZh
+          : '未找到与当前厂商和端点匹配的密钥，请重新输入。';
+      this.llmState.applyClearedCurrentCredential({ tone: 'error', message });
+      await this.refreshLlmCredentialCounts();
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    return this.llmState.hydrateResolvedApiKey(generation, scope.scopeKey, resolved.source, resolved.apiKey);
+  }
+
+  private async loadLlmCatalog(): Promise<void> {
+    if (this.llmCatalogController) {
+      this.llmCatalogController.abort();
+    }
+    const ctrl = new AbortController();
+    this.llmCatalogController = ctrl;
+    this.llmState.setStorageCapabilities(this.llmStorage.getCapabilities());
+    const gen = this.llmState.beginCatalogLoad();
+    this.publishLlmStudioChange(true);
+
+    const [res, storedPrefs, counts] = await Promise.all([
+      fetchLlmProviderCatalog({ signal: ctrl.signal }),
+      this.llmStorage.loadPreferences(),
+      this.llmStorage.getCredentialCounts(),
+    ]);
+    if (this.disposed || this.llmCatalogController !== ctrl || ctrl.signal.aborted) {
+      if (gen !== this.llmState.catalogGeneration) {
+        this.llmState.lateCatalogResponsesDiscarded += 1;
+      }
+      return;
+    }
+    this.llmCatalogController = null;
+
+    if (!this.isLlmStudioWallState()) {
+      this.llmState.lateCatalogResponsesDiscarded += 1;
+      return;
+    }
+
+    this.llmState.setStorageCapabilities(this.llmStorage.getCapabilities());
+    this.llmState.updateStoredCounts(counts);
+
+    if (!res.ok) {
+      this.llmState.applyCatalogFailure(
+        gen,
+        formatSafeBackendError(res),
+        res.code === 'SCHEMA_MISMATCH'
+      );
+      this.publishLlmStudioChange(true);
+      return;
+    }
+
+    this.llmState.loadStoredPreferences(storedPrefs);
+    this.llmState.applyCatalogSuccess(gen, res.catalog);
+    this.publishLlmStudioChange(true);
+    void this.inspectCurrentLlmCredentialScope();
+  }
+
+  public selectLlmProvider(providerId: string): boolean {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    this.abortLlmValidationController();
+    void this.stashTypedKeyToSessionBeforeScopeSwitch();
+    const outcome = this.llmState.selectProvider(providerId);
+    if (!outcome.changed) {
+      this.publishLlmStudioChange();
+      return false;
+    }
+    this.persistCurrentPreferencesFireAndForget();
+    if (outcome.triggerResonance) {
+      this.fieldResonance.trigger(this.reducedMotionQuery.matches);
+    }
+    this.publishLlmStudioChange(true);
+    void this.inspectCurrentLlmCredentialScope();
+    return true;
+  }
+
+  public selectLlmCatalogModel(modelId: string): boolean {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    this.abortLlmValidationController();
+    if (!this.llmState.selectCatalogModel(modelId)) return false;
+    this.persistCurrentPreferencesFireAndForget();
+    this.fieldResonance.trigger(this.reducedMotionQuery.matches);
+    this.publishLlmStudioChange(true);
+    return true;
+  }
+
+  public setLlmModelId(value: string): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    if (this.llmState.setModelId(value)) {
+      this.persistCurrentPreferencesFireAndForget();
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public setLlmUseCustomBaseUrl(enabled: boolean): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    void this.stashTypedKeyToSessionBeforeScopeSwitch();
+    if (this.llmState.setUseCustomBaseUrl(enabled)) {
+      this.persistCurrentPreferencesFireAndForget();
+      this.publishLlmStudioChange(true);
+      void this.inspectCurrentLlmCredentialScope();
+    }
+  }
+
+  public setLlmCustomBaseUrl(value: string): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    void this.stashTypedKeyToSessionBeforeScopeSwitch();
+    if (this.llmState.setCustomBaseUrl(value)) {
+      this.persistCurrentPreferencesFireAndForget();
+      this.publishLlmStudioChange(true);
+      void this.inspectCurrentLlmCredentialScope();
+    }
+  }
+
+  public setLlmAllowCustomEndpoint(allowed: boolean): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    if (!allowed) this.abortLlmValidationController();
+    if (this.llmState.setAllowCustomEndpoint(allowed)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public setLlmApiKey(value: string): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    if (this.llmState.setApiKey(value)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public commitLlmApiKeyBlur(): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    const scope = this.llmState.getActiveCredentialScope();
+    const key = this.llmState.getPrivateApiKeyForScope();
+    if (!scope || !key) return;
+    const snap = this.getLlmStudioState();
+    if (snap.credentialMutationBusy || snap.credentialSource === 'persistent_encrypted') return;
+    if (snap.rememberKeyChecked && snap.storageCapabilities.securePersistenceAvailable) {
+      void this.saveCurrentKeyPersistently();
+      return;
+    }
+    void this.llmStorage.saveSessionCredential(scope, key).then(() => this.refreshLlmCredentialCounts());
+  }
+
+  private async saveCurrentKeyPersistently(): Promise<boolean> {
+    const scope = this.llmState.getActiveCredentialScope();
+    if (!scope || this.getLlmStudioState().credentialMutationBusy) return false;
+    this.llmState.setCredentialMutationBusy(true);
+    const generation = this.llmState.credentialOpGeneration;
+    this.publishLlmStudioChange(true);
+
+    let key = this.llmState.getPrivateApiKeyForScope();
+    if (!key && this.llmState.needsCredentialResolve()) {
+      const resolved = await this.llmStorage.resolveCredential(scope);
+      if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return false;
+      if (resolved.status === 'found') key = resolved.apiKey;
+    }
+    if (!key) {
+      this.llmState.setCredentialMutationBusy(false);
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    const result = await this.llmStorage.savePersistentCredential(scope, key);
+    if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return false;
+
+    if (result.status === 'ok') {
+      const simulated = this.llmStorage.getCapabilities().isSimulatedTestAdapter;
+      this.llmState.markSavedCredentialSource(generation, scope.scopeKey, 'persistent_encrypted', true, {
+        tone: 'ok',
+        message: simulated ? '已保存至模拟加密存储（仅测试）。' : '密钥已加密保存于本机。',
+      });
+    } else {
+      const temp = await this.llmStorage.saveSessionCredential(scope, key);
+      if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return false;
+      this.llmState.markSavedCredentialSource(generation, scope.scopeKey,
+        temp.status === 'ok' ? 'session_temp' : 'none', false, { tone: 'caution', message: result.messageZh });
+      await this.refreshLlmCredentialCounts();
+      return temp.status === 'ok';
+    }
+    await this.refreshLlmCredentialCounts();
+    return true;
+  }
+
+  public async setLlmRememberKey(checked: boolean): Promise<void> {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    const snap = this.getLlmStudioState();
+    if (snap.credentialMutationBusy || snap.editingSavedKey) return;
+    if (checked && !snap.storageCapabilities.securePersistenceAvailable) {
+      this.llmState.setStorageNotice({
+        tone: 'caution',
+        message:
+          snap.storageCapabilities.unavailableReasonZh ??
+          '当前环境未启用本机加密存储，密钥仅在本次运行期间记忆。',
+      });
+      this.publishLlmStudioChange(true);
+      return;
+    }
+
+    const scope = this.llmState.getActiveCredentialScope();
+    if (checked) {
+      this.llmState.setRememberKeyPreference(true);
+      this.publishLlmStudioChange(true);
+      if (scope && (this.llmState.getPrivateApiKeyForScope() || snap.credentialSource === 'session_temp')) {
+        await this.saveCurrentKeyPersistently();
+      }
+      return;
+    }
+
+
+    if (scope && snap.rememberKeyChecked && snap.credentialSource !== 'none') {
+      this.llmState.setCredentialMutationBusy(true);
+      const generation = this.llmState.credentialOpGeneration;
+      this.publishLlmStudioChange(true);
+
+      const result = await this.llmStorage.deletePersistentCredential(scope);
+      if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return;
+      if (result.status !== 'ok') {
+        this.llmState.markSavedCredentialSource(generation, scope.scopeKey, snap.credentialSource, true, {
+          tone: 'error', message: result.messageZh,
+        });
+      } else {
+        const inspected = await this.llmStorage.inspectCredential(scope);
+        if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return;
+        const retained = inspected.status === 'found' && inspected.source === 'session_temp';
+        this.llmState.markSavedCredentialSource(generation, scope.scopeKey, retained ? 'session_temp' : 'none', false, {
+          tone: 'info',
+          message: retained ? '已删除本机加密保存的密钥，当前仅在本次运行期间暂存。'
+            : '已删除本机加密记录。该密钥无法继续暂存时，请重新输入。',
+        });
+      }
+      await this.refreshLlmCredentialCounts();
+      return;
+    }
+
+    if (this.llmState.setRememberKeyPreference(false)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public startEditLlmSavedKey(): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    if (this.llmState.startEditingSavedKey()) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public setLlmDraftApiKey(value: string): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    if (this.llmState.setDraftApiKey(value)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public cancelEditLlmSavedKey(): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    if (this.llmState.cancelEditingSavedKey()) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public async saveEditedLlmKey(): Promise<boolean> {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    const scope = this.llmState.getActiveCredentialScope();
+    const draft = this.llmState.getPrivateDraftApiKeyForSave();
+    if (!scope || !draft || this.getLlmStudioState().credentialMutationBusy) return false;
+    const snap = this.getLlmStudioState();
+    this.llmState.setCredentialMutationBusy(true);
+    const gen = this.llmState.credentialOpGeneration;
+    this.publishLlmStudioChange(true);
+
+    const persist = snap.rememberKeyChecked && snap.storageCapabilities.securePersistenceAvailable;
+    const result = persist
+      ? await this.llmStorage.savePersistentCredential(scope, draft)
+      : await this.llmStorage.saveSessionCredential(scope, draft);
+    if (!this.isCurrentLlmCredentialOperation(gen, scope.scopeKey)) return false;
+    if (result.status !== 'ok') {
+      this.llmState.setCredentialMutationBusy(false);
+      this.llmState.setStorageNotice({ tone: 'error', message: result.messageZh });
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    const simulated = this.llmStorage.getCapabilities().isSimulatedTestAdapter;
+    this.llmState.commitEditedKeySuccess(gen, scope.scopeKey, draft,
+      persist ? 'persistent_encrypted' : 'session_temp', {
+        tone: 'ok',
+        message: persist
+          ? (simulated ? '已更新模拟加密存储中的密钥（仅测试）。' : '已更新本机加密保存的密钥。')
+          : '已更新当前运行期间的临时密钥。',
+      });
+
+    await this.refreshLlmCredentialCounts();
+    this.publishLlmStudioChange(true);
+    return true;
+  }
+
+  public async clearCurrentLlmCredential(): Promise<void> {
+    if (this.wallState !== 'LLM_STUDIO' || this.getLlmStudioState().credentialMutationBusy) return;
+    this.abortLlmValidationController();
+    const scope = this.llmState.getActiveCredentialScope();
+    if (!scope) {
+      this.llmState.applyClearedCurrentCredential(null);
+      this.publishLlmStudioChange(true);
+      return;
+    }
+
+    this.llmState.setCredentialMutationBusy(true);
+    this.publishLlmStudioChange(true);
+    const generation = this.llmState.credentialOpGeneration;
+    const delRes = await this.llmStorage.deleteCredential(scope);
+    if (!this.isCurrentLlmCredentialOperation(generation, scope.scopeKey)) return;
+
+    if (this.activeLlmLaunchConfig?.scope.scopeKey === scope.scopeKey) this.activeLlmLaunchConfig = null;
+    this.llmState.applyClearedCurrentCredential(delRes.status === 'ok'
+      ? { tone: 'info', message: '已清除当前厂商及端点的本机密钥记录（不会在厂商平台撤销密钥）。' }
+      : { tone: 'error', message: delRes.messageZh });
+    await this.refreshLlmCredentialCounts();
+    this.publishLlmStudioChange(true);
+  }
+
+  public requestLlmDataConfirmAction(action: LlmPersonalDataConfirmAction): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    if (this.llmState.openDataConfirmAction(action)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public cancelLlmDataConfirmAction(): void {
+    if (this.llmState.cancelDataConfirmAction()) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public async confirmLlmDataAction(): Promise<void> {
+    if (this.wallState !== 'LLM_STUDIO' || this.getLlmStudioState().credentialMutationBusy) return;
+    const action = this.getLlmStudioState().pendingDataConfirmAction;
+    if (!action) return;
+    this.llmState.cancelDataConfirmAction();
+    this.abortLlmValidationController();
+
+    this.llmState.setCredentialMutationBusy(true);
+    this.publishLlmStudioChange(true);
+
+    if (action === 'clear_all_keys') {
+      const res = await this.llmStorage.clearAllCredentials();
+      if (this.disposed) return;
+      this.activeLlmLaunchConfig = null;
+      this.llmState.applyClearedCurrentCredential(res.status === 'ok'
+        ? { tone: 'info', message: '已清除本机全部已保存与暂存的密钥记录（不会在厂商平台撤销密钥）。' }
+        : { tone: 'error', message: res.messageZh });
+      await this.refreshLlmCredentialCounts();
+      this.publishLlmStudioChange(true);
+      return;
+    }
+
+    const res = await this.llmStorage.resetPreferences();
+    if (this.disposed) return;
+    this.llmState.setCredentialMutationBusy(false);
+    if (res.status === 'ok') {
+      this.llmState.applyPreferencesResetToDefaults();
+      this.publishLlmStudioChange(true);
+      void this.inspectCurrentLlmCredentialScope();
+    } else {
+      this.llmState.setStorageNotice({ tone: 'error', message: res.messageZh });
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public setLlmReasoningEffort(effort: string | null): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    this.abortLlmValidationController();
+    if (this.llmState.setReasoningEffort(effort)) {
+      this.persistCurrentPreferencesFireAndForget();
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  public setLlmAllowBillableProbe(allowed: boolean): void {
+    if (this.wallState !== 'LLM_STUDIO') return;
+    if (this.llmState.setAllowBillableProbe(allowed)) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  private async executeLlmValidationRequest(
+    check: LlmValidationCheck,
+    start: { readonly generation: number; readonly request: LlmValidationRequest }
+  ): Promise<boolean> {
+    if (this.llmValidationController) {
+      this.llmValidationController.abort();
+    }
+    const ctrl = new AbortController();
+    this.llmValidationController = ctrl;
+    this.publishLlmStudioChange(true);
+
+    const res = await validateLlmConfig(start.request, { signal: ctrl.signal });
+    const stillValid =
+      !this.disposed &&
+      this.wallState === 'LLM_STUDIO' &&
+      this.llmValidationController === ctrl &&
+      !ctrl.signal.aborted &&
+      start.generation === this.llmState.validationGeneration;
+
+    if (!stillValid) {
+      if (start.generation !== this.llmState.validationGeneration) {
+        this.llmState.lateValidationResponsesDiscarded += 1;
+      }
+      return false;
+    }
+
+    this.llmValidationController = null;
+
+    if (!res.ok) {
+      this.llmState.applyValidationFailure(
+        start.generation,
+        check,
+        res.backendCode ?? res.code,
+        formatPlayerLlmError(res)
+      );
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    this.llmState.applyValidationSuccess(start.generation, check, res.result, res.rttMs);
+    this.publishLlmStudioChange(true);
+    return true;
+  }
+
+  public async validateLlmConfiguration(check: LlmValidationCheck): Promise<boolean> {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    if (check !== 'static') {
+      const ready = await this.ensureLlmCredentialReadyForRequest();
+      if (!ready || this.wallState !== 'LLM_STUDIO') return false;
+    }
+    const start = this.llmState.beginValidation(check);
+    this.llmState.releaseResolvedKey();
+    if (!start.ok) return false;
+    return this.executeLlmValidationRequest(check, start);
+  }
+
+  /**
+   * Player-facing unified validation entry (`VALIDATE MODEL · 验证模型`):
+   * 1. Runs the backend static check without unlocking a saved credential.
+   * 2. Only if static check succeeds, opens the explicit billable probe confirmation prompt
+   *    (never auto-consents or fires a paid model call without explicit user confirmation).
+   */
+  public async requestLlmUnifiedValidation(): Promise<boolean> {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    if (!this.llmState.canRequestUnifiedValidation()) return false;
+    const staticOk = await this.validateLlmConfiguration('static');
+    if (!staticOk || this.disposed || this.wallState !== 'LLM_STUDIO') {
+      return false;
+    }
+    if (this.llmState.openBillableConfirm()) {
+      this.publishLlmStudioChange(true);
+      return true;
+    }
+    return false;
+  }
+
+  /** Opens explicit billable confirmation from Advanced Diagnostics before running `tools` probe. */
+  public requestLlmToolsValidation(): boolean {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    if (this.llmState.openBillableConfirm()) {
+      this.publishLlmStudioChange(true);
+      return true;
+    }
+    return false;
+  }
+
+  public cancelLlmBillableConfirm(): void {
+    if (this.llmState.cancelBillableConfirm()) {
+      this.publishLlmStudioChange(true);
+    }
+  }
+
+  /** Executes one confirmed `tools` probe (`allow_billable: true`) strictly after explicit user click. */
+  public async confirmLlmBillableValidation(): Promise<boolean> {
+    if (this.wallState !== 'LLM_STUDIO') return false;
+    const ready = await this.ensureLlmCredentialReadyForRequest();
+    if (!ready || this.wallState !== 'LLM_STUDIO') return false;
+    const start = this.llmState.confirmAndBeginToolsValidation();
+    this.llmState.releaseResolvedKey();
+    if (!start.ok) return false;
+    return this.executeLlmValidationRequest('tools', start);
+  }
+
+  public exitLlmStudio(): boolean {
+    if (this.wallState !== 'LLM_STUDIO' || !this.clusterRuntime || this.getLlmStudioState().credentialMutationBusy) {
+      return false;
+    }
+    void this.stashTypedKeyToSessionBeforeScopeSwitch();
+    this.persistCurrentPreferencesFireAndForget();
+
+    if (this.llmCatalogController) {
+      this.llmCatalogController.abort();
+      this.llmCatalogController = null;
+    }
+    this.abortLlmValidationController();
+    if (this.llmConfirmController) {
+      if (this.disposed) {
+        this.llmConfirmController.abort();
+      }
+      this.llmConfirmController = null;
+    }
+    this.llmState.cancelInFlightConfirm();
+    this.fieldResonance.reset();
+
+    const reducedMotion = this.reducedMotionQuery.matches || this.clusterRuntime.reducedMotion;
+    this.llmHandoffPlan = null;
+    this.llmScanPlan = createEvolutionScanPlan('exit', reducedMotion);
+    this.llmStudioExitCount += 1;
+    this.selectedMode = 'llm';
+    this.panelShiftTarget = 1;
+    this.panelShiftProgress = 1;
+
+    this.setWallState('LLM_SCAN_EXIT', null);
+    return true;
+  }
+
+  public async confirmLlmConfiguration(): Promise<boolean> {
+    if (this.wallState !== 'LLM_STUDIO' || !this.clusterRuntime) {
+      return false;
+    }
+    this.abortLlmValidationController();
+    const ready = await this.ensureLlmCredentialReadyForRequest();
+    if (!ready || this.wallState !== 'LLM_STUDIO') return false;
+    this.persistCurrentPreferencesFireAndForget();
+    const scope = this.llmState.getActiveCredentialScope();
+    const start = this.llmState.beginConfirm();
+    this.llmState.releaseResolvedKey();
+    if (!start.ok || !scope) return false;
+
+    if (this.llmConfirmController) {
+      this.llmConfirmController.abort();
+    }
+    const ctrl = new AbortController();
+    this.llmConfirmController = ctrl;
+    this.publishLlmStudioChange(true);
+
+    const result = await createRealGameSession('llm', {
+      llm: start.config,
+      signal: ctrl.signal,
+    });
+
+    const stillValid =
+      !this.disposed &&
+      this.wallState === 'LLM_STUDIO' &&
+      this.llmConfirmController === ctrl &&
+      start.generation === this.llmState.confirmGeneration;
+
+    if (!stillValid) {
+      if (result.ok) {
+        void closeRealGameSession(result.session);
+      }
+      this.llmState.lateConfirmResponsesDiscarded += 1;
+      return false;
+    }
+
+    this.llmConfirmController = null;
+
+    if (!result.ok) {
+      if (result.code === 'TIMEOUT' || result.code === 'NETWORK_UNREACHABLE') {
+        this.llmState.completeConfirmFailure(
+          start.generation,
+          'unknown',
+          '建局请求超时或网络中断，服务端结果未知；未自动重发以避免孤儿会话，请核查服务后手动重试。'
+        );
+      } else {
+        this.llmState.completeConfirmFailure(
+          start.generation,
+          'error',
+          `无法开始游戏：${formatPlayerLlmError(result)}`
+        );
+      }
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    const bindingCheck = verifyCreatedLlmSessionBinding(start.config, result.session);
+    if (!bindingCheck.ok) {
+      void closeRealGameSession(result.session);
+      this.llmState.completeConfirmMismatch(start.generation, bindingCheck.reason);
+      this.publishLlmStudioChange(true);
+      return false;
+    }
+
+    this.llmState.completeConfirmVerified(start.generation);
+    if (this.precreatedStandbySession) {
+      const oldPre = this.precreatedStandbySession;
+      this.precreatedStandbySession = null;
+      this.precreatedStandbyRttMs = null;
+      void closeRealGameSession(oldPre);
+    }
+    this.precreatedStandbySession = result.session;
+    this.precreatedStandbyRttMs = result.rttMs;
+    this.activeAuthoritativeLlmBinding = bindingCheck.binding;
+    const { api_key: _requestKey, ...selection } = start.config;
+    this.activeLlmLaunchConfig = { selection, scope };
+    this.llmState.releaseResolvedKey(true);
+
+    const residualEnv = this.fieldResonance.isActive()
+      ? this.fieldResonance.step(0).envelope
+      : 0;
+    this.fieldResonance.reset();
+    const reducedMotion = this.reducedMotionQuery.matches || this.clusterRuntime.reducedMotion;
+    this.llmHandoffPlan = createEvolutionHandoffPlan(
+      this.computePanelShiftWorldX() * 1.28,
+      EVOLUTION_LAB_CONFIG.labShellRadiusScale,
+      residualEnv,
+      reducedMotion
+    );
+    this.llmScanPlan = null;
+    this.setWallState('LLM_HANDOFF', null);
+    this.publishMatchSession(true);
+    return true;
+  }
+
+  /**
+   * Active mid-game Change Model action for LLM & Q-learning sessions:
+   * closes the active backend session cleanly (preventing stale response pollution),
+   * exits X-RAY & gameplay visuals, and transitions straight into LLM STUDIO or EVOLUTION LAB.
+   */
+  public changeModelFromGameplay(): boolean {
+    const mode = this.confirmedMode;
+    if (mode !== 'llm' && mode !== 'q_learning') return false;
+    if (
+      this.wallState !== 'BOARD_STANDBY' &&
+      this.wallState !== 'OPTICAL_FABRICATION' &&
+      this.wallState !== 'GAME_READY'
+    ) {
+      return false;
+    }
+
+    const retainedLlmConfig = mode === 'llm' ? this.activeLlmLaunchConfig : null;
+    this.abortAndResetMatchSession(false);
+    this.boardPlan = null;
+    this.boardVisuals.resetAndHide();
+    this.cornerTelemetry.resetAndHide();
+    this.peripheralPoseController.resetToRest();
+    this.gameplayLayoutDebug.setMode('off');
+
+    const reducedMotion = this.reducedMotionQuery.matches;
+    const perturbations = this.clusterLayout.slots.map(() => ({
+      offsetPos: new THREE.Vector3(0, 0, 0),
+      offsetQuat: new THREE.Quaternion(),
+      linearVel: new THREE.Vector3(0, 0, 0),
+      angularVel: new THREE.Vector3(0, 0, 0),
+    }));
+    this.clusterRuntime = {
+      layout: this.clusterLayout,
+      formTracks: [],
+      formTotalDuration: 0,
+      reducedMotion,
+      startCameraPullback: this.baseCameraZ > 0 ? this.clusterCameraZ / this.baseCameraZ - 1 : 0,
+      startWallRotX: 0,
+      startWallRotY: 0,
+      startCamX: 0,
+      startCamY: 0,
+      perturbations,
+      formElapsed: 0,
+      orbitAngle: this.clusterRuntime?.orbitAngle ?? 0,
+      microTime: this.clusterRuntime?.microTime ?? 0,
+    };
+    this.currentCameraPullback =
+      this.baseCameraZ > 0 ? this.clusterCameraZ / this.baseCameraZ - 1 : 0;
+    this.camera.position.set(0, 0, this.clusterCameraZ);
+    this.currentLookAt.set(0, 0, 0);
+    this.camera.lookAt(this.currentLookAt);
+
+    this.selectedMode = mode;
+    this.panelShiftTarget = 1;
+    this.panelShiftProgress = 1;
+
+    if (mode === 'llm') {
+      if (retainedLlmConfig) {
+        this.llmState.hydrateFromLaunchConfig(retainedLlmConfig.selection);
+      }
+      return this.startLlmStudioScanEnter();
+    }
+
+    // Q-learning: re-enter Evolution Lab smoothly
+    this.hoveredModeEntryId = null;
+    this.returnZoneHovered = false;
+    this.returnZoneHoverAmount = 0;
+    this.pointerDown = null;
+    this.disturbance.clearPointer();
+    this.fieldResonance.reset();
+    this.evolutionHandoffPlan = null;
+    this.evolutionScanPlan = createEvolutionScanPlan('enter', reducedMotion);
+    this.evolutionEnterCount += 1;
+    this.setWallState('EVOLUTION_SCAN_ENTER', null);
+    void this.loadEvolutionCatalog();
+    return true;
+  }
+
   /**
    * Shared Phase 2 Centrifugal Release + Spiral Descent entrypoint reused by BOTH
    * F1.5.5 `confirmSelectedMode()` AND P2.7 `01 PLAY AGAIN` (Origin Continuity REV.01).
@@ -2773,6 +3922,10 @@ export class BlockWallEngine {
       snap.phase,
       snap.mode ?? '',
       snap.model?.model_id ?? '',
+      snap.llm?.provider_id ?? '',
+      snap.llm?.model_id ?? '',
+      snap.llm?.endpoint_kind ?? '',
+      snap.llm?.reasoning_effort ?? '',
       snap.gameId ?? '',
       snap.isSimulated ? 1 : 0,
       snap.errorCode ?? '',
@@ -2818,7 +3971,8 @@ export class BlockWallEngine {
 
   private abortAndResetMatchSession(
     preservePrecreatedStandby = false,
-    preserveAuthoritativeModel: QModelIdentity | null = null
+    preserveAuthoritativeModel: QModelIdentity | null = null,
+    preserveAuthoritativeLlm: LlmBinding | null = null
   ): ReturnType<typeof closeRealGameSession> | undefined {
     const closing = this.closeMatch();
     this.teardownXRayForHigherPriorityTransition();
@@ -2833,8 +3987,11 @@ export class BlockWallEngine {
     if (preservePrecreatedStandby) {
       this.activeAuthoritativeModel =
         this.precreatedStandbySession?.model ?? this.activeAuthoritativeModel;
+      this.activeAuthoritativeLlmBinding =
+        this.precreatedStandbySession?.llm ?? this.activeAuthoritativeLlmBinding;
     } else {
       this.activeAuthoritativeModel = preserveAuthoritativeModel;
+      this.activeAuthoritativeLlmBinding = preserveAuthoritativeLlm;
     }
     if (this.matchAbortController) {
       this.matchAbortController.abort();
@@ -3495,6 +4652,10 @@ export class BlockWallEngine {
       obs.gameId ?? '',
       obs.lifecycleId ?? '',
       obs.model?.model_id ?? '',
+      obs.llm?.provider_id ?? '',
+      obs.llm?.model_id ?? '',
+      obs.llm?.endpoint_kind ?? '',
+      obs.llm?.reasoning_effort ?? '',
       obs.stateVersion ?? -1,
       obs.successfulSteps,
       obs.runState ?? '',
@@ -3604,7 +4765,7 @@ export class BlockWallEngine {
 
   /**
    * Reusable mode-agnostic Resonance Clearance orchestration entrypoint (P2.5.1–P2.5.5).
-   * Shared by Human Player today and ready for P2.6 Linear Q-learning / DeepSeek LLM Agent without rewrite.
+   * Shared by Human Player, Linear Q-learning, and LLM Agent without rewrite.
    */
   public startResonanceClearance(options: {
     readonly clearedRows: readonly number[];
@@ -3982,7 +5143,11 @@ export class BlockWallEngine {
       mode === 'q_learning'
         ? (this.activeBackendSession.model ?? this.activeAuthoritativeModel)
         : null;
-    const closing = this.abortAndResetMatchSession(false, inheritedModel);
+    const inheritedLlmBinding =
+      mode === 'llm'
+        ? (this.activeBackendSession.llm ?? this.activeAuthoritativeLlmBinding)
+        : null;
+    const closing = this.abortAndResetMatchSession(false, inheritedModel, inheritedLlmBinding);
     const generation = this.matchGeneration;
     this.matchInitInFlight = true;
     this.matchSessionPhase = 'booting';
@@ -4074,9 +5239,18 @@ export class BlockWallEngine {
    * Strictly triggered by explicit user action (NEVER auto-invoked in BOARD_STANDBY).
    * Calls the REAL backend `POST /api/games`; on failure recovers honestly to `BOARD_STANDBY` without faking state.
    */
+  private async resolveActiveLlmLaunch(): Promise<LlmSessionConfigInput | null> {
+    const launch = this.activeLlmLaunchConfig;
+    if (!launch) return null;
+    const key = await this.llmStorage.resolveCredential(launch.scope);
+    if (this.disposed || this.activeLlmLaunchConfig !== launch || key.status !== 'found') return null;
+    return { ...launch.selection, api_key: key.apiKey };
+  }
+
   public async initializeMatch(options?: {
     readonly seed?: number | null;
     readonly modelId?: QModelId | null;
+    readonly llm?: LlmSessionConfigInput | null;
     readonly timeoutMs?: number;
   }): Promise<CreateGameApiResult> {
     if (this.wallState !== 'BOARD_STANDBY' || this.matchInitInFlight || !this.confirmedMode) {
@@ -4092,6 +5266,8 @@ export class BlockWallEngine {
       mode === 'q_learning'
         ? (options?.modelId ?? this.activeAuthoritativeModel?.model_id ?? null)
         : null;
+    const requestedLlmSelection =
+      mode === 'llm' ? (options?.llm ?? this.activeLlmLaunchConfig?.selection ?? null) : null;
     const reducedMotion = this.reducedMotionQuery.matches;
     const bootDurMs = reducedMotion
       ? RESONANCE_BOOT_CONFIG.tentative.reducedMotionDurationMs
@@ -4135,16 +5311,24 @@ export class BlockWallEngine {
       if (controller.signal.aborted || this.disposed) {
         return { ok: false, code: 'ABORTED', message: '请求已取消' };
       }
-      // Reuse freshly verified precreated standby session (from EVOLUTION LAB CONFIRM MODEL or P2.7 PLAY AGAIN)
-      // when no explicit seed override is passed and model identity matches.
+      // Reuse freshly verified precreated standby session (from EVOLUTION LAB, LLM STUDIO, or P2.7 PLAY AGAIN)
+      // when no explicit seed override is passed and model / LLM binding identity matches.
       const precreatedMatchesModel =
         mode !== 'q_learning' ||
         requestedModelId === null ||
         this.precreatedStandbySession?.model?.model_id === requestedModelId;
+      const precreatedMatchesLlm =
+        mode !== 'llm' ||
+        requestedLlmSelection === null ||
+        (this.precreatedStandbySession?.llm?.provider_id === requestedLlmSelection.provider_id &&
+          this.precreatedStandbySession?.llm?.model_id === requestedLlmSelection.model_id.trim() &&
+          (this.precreatedStandbySession?.llm?.reasoning_effort ?? null) ===
+            (requestedLlmSelection.reasoning_effort ?? null));
       if (
         this.precreatedStandbySession &&
         this.precreatedStandbySession.mode === mode &&
         precreatedMatchesModel &&
+        precreatedMatchesLlm &&
         options?.seed == null
       ) {
         const reused = this.precreatedStandbySession;
@@ -4159,11 +5343,19 @@ export class BlockWallEngine {
           this.precreatedStandbyRttMs = null;
           void closeRealGameSession(unused);
         }
-        result = await createRealGameSession(mode, {
-          seed: options?.seed,
-          modelId: requestedModelId,
-          timeoutMs: options?.timeoutMs,
-        });
+        const llm = mode === 'llm' ? (options?.llm ?? await this.resolveActiveLlmLaunch()) : null;
+        if (controller.signal.aborted || this.disposed) {
+          return { ok: false, code: 'ABORTED', message: '请求已取消' };
+        }
+        result = mode === 'llm' && !llm
+          ? { ok: false, code: 'HTTP_ERROR', backendCode: 'llm_unavailable', message: '密钥已清除或无法读取，请重新配置模型。' }
+          : await createRealGameSession(mode, {
+            seed: options?.seed,
+            modelId: requestedModelId,
+            llm,
+            signal: controller.signal,
+            timeoutMs: options?.timeoutMs,
+          });
       }
     }
 
@@ -4187,6 +5379,18 @@ export class BlockWallEngine {
       }
     }
 
+    if (result.ok && mode === 'llm' && requestedLlmSelection !== null) {
+      const verified = verifyCreatedLlmSessionBinding(requestedLlmSelection, result.session);
+      if (!verified.ok) {
+        void closeRealGameSession(result.session);
+        result = {
+          ok: false,
+          code: 'SCHEMA_MISMATCH',
+          message: verified.reason,
+        };
+      }
+    }
+
     if (!result.ok) {
       // Honest recovery back to BOARD_STANDBY — NEVER fabricate formal game data!
       this.matchInitInFlight = false;
@@ -4199,7 +5403,7 @@ export class BlockWallEngine {
       }
       this.matchSessionPhase = 'error';
       this.matchSessionErrorCode = result.code;
-      this.matchSessionErrorMessage = result.detail ? `${result.message} · ${result.detail}` : result.message;
+      this.matchSessionErrorMessage = formatSafeBackendError(result);
       this.matchSessionIsSimulated = false;
       this.publishMatchSession(true);
       this.setWallState('BOARD_STANDBY', null);
@@ -4208,6 +5412,8 @@ export class BlockWallEngine {
 
     this.activeAuthoritativeModel =
       mode === 'q_learning' ? (result.session.model ?? this.activeAuthoritativeModel) : null;
+    this.activeAuthoritativeLlmBinding =
+      mode === 'llm' ? (result.session.llm ?? this.activeAuthoritativeLlmBinding) : null;
     this.pendingBackendSession = result.session;
     this.matchSessionApiRttMs = result.rttMs;
     this.publishMatchSession(true);
@@ -4343,10 +5549,17 @@ export class BlockWallEngine {
             this.precreatedStandbySession?.model ??
             this.activeAuthoritativeModel)
         : null;
+    const authoritativeLlm =
+      this.confirmedMode === 'llm'
+        ? (this.activeBackendSession?.llm ??
+            this.precreatedStandbySession?.llm ??
+            this.activeAuthoritativeLlmBinding)
+        : null;
     return {
       phase: this.matchSessionPhase,
       mode: this.confirmedMode,
       model: authoritativeModel,
+      llm: authoritativeLlm,
       gameId:
         this.activeBackendSession?.game_id ??
         this.precreatedStandbySession?.game_id ??
@@ -4416,6 +5629,10 @@ export class BlockWallEngine {
       this.wallState === 'EVOLUTION_LAB' ||
       this.wallState === 'EVOLUTION_SCAN_EXIT' ||
       this.wallState === 'EVOLUTION_HANDOFF' ||
+      this.wallState === 'LLM_SCAN_ENTER' ||
+      this.wallState === 'LLM_STUDIO' ||
+      this.wallState === 'LLM_SCAN_EXIT' ||
+      this.wallState === 'LLM_HANDOFF' ||
       this.wallState === 'PHASE2_TRANSITIONING' ||
       this.wallState === 'PHASE2_HANDOFF' ||
       this.wallState === 'BOARD_CONSTRUCTING' ||
@@ -4616,9 +5833,10 @@ export class BlockWallEngine {
       };
     });
 
-    // Cancel any active deconstruction, unified overlap, cluster orbit, F1.4 disturbance, F1.5, F1.6.1, L4/L5, P2.1 & P2.3 state cleanly
+    // Cancel any active deconstruction, unified overlap, cluster orbit, F1.4 disturbance, F1.5, F1.6.1, L4/L5, LLM Studio, P2.1 & P2.3 state cleanly
     this.clearNarrativeStateForExit();
     this.abortEvolutionRequestsAndReset(true);
+    this.abortLlmStudioRequestsAndReset(true);
     this.abortAndResetMatchSession();
     this.disturbance.reset(this.clusterRuntime);
     this.choreography = null;
@@ -4680,6 +5898,7 @@ export class BlockWallEngine {
   public resetToWallImmediate(): void {
     this.clearNarrativeStateForExit();
     this.abortEvolutionRequestsAndReset(true);
+    this.abortLlmStudioRequestsAndReset(true);
     this.abortAndResetMatchSession();
     this.environmentFoundation.resetImmediateToWall();
     this.disturbance.reset(this.clusterRuntime);
@@ -4868,7 +6087,11 @@ export class BlockWallEngine {
         this.wallState === 'EVOLUTION_SCAN_ENTER' ||
         this.wallState === 'EVOLUTION_LAB' ||
         this.wallState === 'EVOLUTION_SCAN_EXIT' ||
-        this.wallState === 'EVOLUTION_HANDOFF') &&
+        this.wallState === 'EVOLUTION_HANDOFF' ||
+        this.wallState === 'LLM_SCAN_ENTER' ||
+        this.wallState === 'LLM_STUDIO' ||
+        this.wallState === 'LLM_SCAN_EXIT' ||
+        this.wallState === 'LLM_HANDOFF') &&
       this.baseCameraZ > 0
     ) {
       this.currentCameraPullback = this.clusterCameraZ / this.baseCameraZ - 1;
@@ -5144,6 +6367,14 @@ export class BlockWallEngine {
       this.stepEvolutionScanAndLab(dt);
     } else if (this.wallState === 'EVOLUTION_HANDOFF') {
       this.stepEvolutionHandoff(dt);
+    } else if (
+      this.wallState === 'LLM_SCAN_ENTER' ||
+      this.wallState === 'LLM_STUDIO' ||
+      this.wallState === 'LLM_SCAN_EXIT'
+    ) {
+      this.stepLlmScanAndStudio(dt);
+    } else if (this.wallState === 'LLM_HANDOFF') {
+      this.stepLlmHandoff(dt);
     } else if (this.wallState === 'MODE_RETURNING') {
       this.stepModeReturning(dt);
     } else if (this.wallState === 'PHASE2_TRANSITIONING') {
@@ -6340,6 +7571,259 @@ export class BlockWallEngine {
       // Seamless zero-pause handoff directly into existing Phase 2 transition -> Board Construction -> BOARD_STANDBY!
       // `preservePrecreatedStandby = true` preserves the verified Q-learning session without auto-starting AI before INITIALIZE.
       this.startPhase2TransitionForMode('q_learning', true);
+    }
+  }
+
+  /**
+   * Phase II Universal LLM Studio 3D step (`LLM_SCAN_ENTER`, `LLM_STUDIO`, `LLM_SCAN_EXIT`):
+   * Native architectural twin to Evolution Lab, shifting the real 28-piece sculpture rightwards
+   * with 45% zero-G local motion intensity and Field Resonance pulse on provider/model change.
+   */
+  private stepLlmScanAndStudio(dt: number): void {
+    const cluster = this.clusterRuntime;
+    if (!cluster) return;
+
+    const cfg = MODE_SELECTION_CONFIG;
+    const labCfg = EVOLUTION_LAB_CONFIG;
+    const reduceMotion = this.reducedMotionQuery.matches || cluster.reducedMotion;
+    const motionPaused = reduceMotion || this.inspectionPaused;
+
+    if (!motionPaused) {
+      cluster.orbitAngle += EXPANDED_ORBIT_ANGULAR_SPEED * dt;
+      cluster.microTime += dt;
+      this.expandedLiveTime += dt;
+    }
+
+    let studioBlend = 1.0;
+    let scanCompleted = false;
+    let scanDirection: 'enter' | 'exit' | null = null;
+    let opticalScanHighlight = 0;
+
+    if (
+      (this.wallState === 'LLM_SCAN_ENTER' || this.wallState === 'LLM_SCAN_EXIT') &&
+      this.llmScanPlan
+    ) {
+      const plan = this.llmScanPlan;
+      if (!this.inspectionPaused) {
+        plan.elapsed = Math.min(plan.durationSec, plan.elapsed + dt);
+      }
+      const rawP = plan.durationSec > 0 ? THREE.MathUtils.clamp(plan.elapsed / plan.durationSec, 0, 1) : 1;
+      const easedP = quinticEase(rawP);
+      scanDirection = plan.direction;
+      studioBlend = plan.direction === 'enter' ? easedP : 1 - easedP;
+      opticalScanHighlight = reduceMotion
+        ? 0
+        : Math.sin(rawP * Math.PI) * labCfg.opticalScanIntensity * 0.28;
+      scanCompleted = plan.elapsed >= plan.durationSec;
+    }
+
+    this.evolutionLocalMotionScale = THREE.MathUtils.lerp(
+      1.0,
+      labCfg.localZeroGMotionIntensity,
+      studioBlend
+    );
+
+    const panelShellScale = cfg.expandedShellRadiusScale * (1 + cfg.panelCentrifugalSpread);
+    const baseShellScale = THREE.MathUtils.lerp(
+      panelShellScale,
+      labCfg.labShellRadiusScale,
+      studioBlend
+    );
+    // Shift sculpture slightly further right in LLM Studio so the two-pane studio workspace has clean negative space
+    const worldOffsetX = this.computePanelShiftWorldX() * (1 + 0.28 * studioBlend);
+
+    const wasResonanceActive = this.fieldResonance.isActive();
+    const res =
+      this.wallState === 'LLM_STUDIO' && !this.inspectionPaused
+        ? this.fieldResonance.step(dt)
+        : { active: false, envelope: 0, radialSpread: 0, extraRotRad: 0, highlightBoost: 0 };
+
+    const effectiveShellScale = baseShellScale * (1 + res.radialSpread);
+    const effectiveOrbitAngle = cluster.orbitAngle + res.extraRotRad;
+
+    this.wallGroup.rotation.set(0, 0, 0);
+    this.wallGroup.scale.setScalar(1);
+    this.camera.position.set(0, 0, this.clusterCameraZ);
+    this.currentLookAt.set(0, 0, 0);
+    this.camera.lookAt(this.currentLookAt);
+
+    const { slots, orbitAxis } = cluster.layout;
+    const inlayFade = 1 - smoothstep(0.0, 0.48, studioBlend);
+    const captionFade = 1 - smoothstep(0.0, 0.36, studioBlend);
+
+    for (let i = 0; i < this.entities.length; i++) {
+      const entity = this.entities[i];
+      const anchor = this.modeEntryAnchorByPieceId.get(entity.piece.id);
+
+      evaluateExpandedOrdinaryPiece(
+        slots[i],
+        null,
+        orbitAxis,
+        effectiveOrbitAngle,
+        cluster.microTime,
+        effectiveShellScale,
+        worldOffsetX,
+        motionPaused,
+        studioBlend > 0.85 ? [] : this.modeEntryAnchors,
+        this.scratchVec3,
+        this.scratchQuat,
+        this.evolutionLocalMotionScale
+      );
+
+      if (anchor && studioBlend < 0.999) {
+        const isSelected = anchor.mode === 'llm';
+        const swayTime = this.entryHoverSwayTime.get(entity.piece.id) ?? 0;
+        const seated = evaluateSeatedModeEntry(
+          anchor,
+          this.expandedLiveTime,
+          0,
+          swayTime,
+          1.0,
+          worldOffsetX,
+          isSelected ? 1 : 0,
+          1.0,
+          motionPaused,
+          this.evolutionEntryPosScratch,
+          this.evolutionEntryQuatScratch,
+          0
+        );
+        entity.pivot.position.lerpVectors(
+          this.evolutionEntryPosScratch,
+          this.scratchVec3,
+          studioBlend
+        );
+        entity.pivot.quaternion
+          .copy(this.evolutionEntryQuatScratch)
+          .slerp(this.scratchQuat, studioBlend)
+          .normalize();
+        entity.pivot.scale.setScalar(THREE.MathUtils.lerp(seated.scale, 1.0, studioBlend));
+
+        if (entity.inlay) {
+          const op = inlayFade * (isSelected ? 0.92 : 0.46);
+          entity.inlay.mesh.visible = op > 0.01;
+          entity.inlay.mesh.material.opacity = op;
+        }
+      } else {
+        entity.pivot.position.copy(this.scratchVec3);
+        entity.pivot.quaternion.copy(this.scratchQuat);
+        entity.pivot.scale.setScalar(1);
+        if (entity.inlay && entity.inlay.mesh.visible) {
+          entity.inlay.mesh.visible = false;
+          entity.inlay.mesh.material.opacity = 0;
+        }
+      }
+
+      const totalBoost = Math.min(1.0, res.highlightBoost + opticalScanHighlight);
+      entity.envBoost = totalBoost;
+      entity.bodyMesh.material.envMapIntensity =
+        entity.baseEnvIntensity * (1 + totalBoost * 1.45);
+      entity.bodyMesh.material.emissive.setScalar(totalBoost * 0.11);
+    }
+
+    this.envMacroCenterScratch.set(worldOffsetX, 0, 0);
+    this.envMacroCenterActive = this.envMacroCenterScratch;
+
+    if (captionFade > 0.01) {
+      this.emitModeEntryProjections(captionFade);
+    } else {
+      this.emitHiddenModeProjectionsIfNeeded();
+    }
+    this.emitHiddenReturnHintIfNeeded();
+
+    if (scanDirection !== null) {
+      this.publishLlmStudioChange();
+    } else if (wasResonanceActive && !this.fieldResonance.isActive()) {
+      this.publishLlmStudioChange();
+    }
+
+    if (scanCompleted && scanDirection !== null) {
+      this.llmScanPlan = null;
+      if (scanDirection === 'enter') {
+        this.setWallState('LLM_STUDIO', null);
+      } else {
+        this.evolutionLocalMotionScale = 1.0;
+        this.setWallState('MODE_PANEL_OPEN', null);
+      }
+    }
+  }
+
+  private stepLlmHandoff(dt: number): void {
+    const cluster = this.clusterRuntime;
+    const plan = this.llmHandoffPlan;
+    if (!cluster || !plan) return;
+
+    const reduceMotion = this.reducedMotionQuery.matches || plan.reducedMotion;
+    const motionPaused = reduceMotion || this.inspectionPaused;
+
+    if (!this.inspectionPaused) {
+      plan.elapsed = Math.min(plan.durationSec, plan.elapsed + dt);
+    }
+    if (!motionPaused) {
+      cluster.orbitAngle += EXPANDED_ORBIT_ANGULAR_SPEED * dt;
+      cluster.microTime += dt;
+    }
+
+    const sample = evaluateEvolutionHandoff(plan);
+    this.evolutionLocalMotionScale = THREE.MathUtils.lerp(
+      EVOLUTION_LAB_CONFIG.localZeroGMotionIntensity,
+      1.0,
+      sample.clusterReturnProgress
+    );
+
+    const resRadial = EVOLUTION_LAB_CONFIG.fieldResonanceRadialSpread * sample.residualResonanceDecay;
+    const resRotRad = THREE.MathUtils.degToRad(
+      EVOLUTION_LAB_CONFIG.fieldResonanceRotationDeg * sample.residualResonanceDecay
+    );
+    const shellScale = sample.shellScale * (1 + resRadial);
+    const effectiveOrbitAngle = cluster.orbitAngle + resRotRad;
+
+    this.wallGroup.rotation.set(0, 0, 0);
+    this.wallGroup.scale.setScalar(1);
+    this.camera.position.set(0, 0, this.clusterCameraZ);
+    this.currentLookAt.set(0, 0, 0);
+    this.camera.lookAt(this.currentLookAt);
+
+    const { slots, orbitAxis } = cluster.layout;
+    for (let i = 0; i < this.entities.length; i++) {
+      const entity = this.entities[i];
+      evaluateExpandedOrdinaryPiece(
+        slots[i],
+        null,
+        orbitAxis,
+        effectiveOrbitAngle,
+        cluster.microTime,
+        shellScale,
+        sample.worldOffsetX,
+        motionPaused,
+        [],
+        this.scratchVec3,
+        this.scratchQuat,
+        this.evolutionLocalMotionScale
+      );
+
+      entity.pivot.position.copy(this.scratchVec3);
+      entity.pivot.quaternion.copy(this.scratchQuat);
+      entity.pivot.scale.setScalar(1);
+      entity.envBoost = sample.opticalSweepHighlight;
+      entity.bodyMesh.material.envMapIntensity =
+        entity.baseEnvIntensity * (1 + sample.opticalSweepHighlight * 1.35);
+      entity.bodyMesh.material.emissive.setScalar(sample.opticalSweepHighlight * 0.08);
+      if (entity.inlay && entity.inlay.mesh.visible) {
+        entity.inlay.mesh.visible = false;
+        entity.inlay.mesh.material.opacity = 0;
+      }
+    }
+
+    this.envMacroCenterScratch.set(sample.worldOffsetX, 0, 0);
+    this.envMacroCenterActive = this.envMacroCenterScratch;
+    this.emitHiddenModeProjectionsIfNeeded();
+    this.emitHiddenReturnHintIfNeeded();
+    this.publishLlmStudioChange();
+
+    if (sample.completed) {
+      this.llmHandoffPlan = null;
+      this.evolutionLocalMotionScale = 1.0;
+      this.startPhase2TransitionForMode('llm', true);
     }
   }
 
@@ -7543,14 +9027,29 @@ export class BlockWallEngine {
       this.activeBackendSession = null;
       this.pendingBackendSession = null;
 
-      // §14.5: Play Again strictly inherits the finished match's frozen authoritative model (never Evolution Lab mutable selection)
+      // Play Again inherits the finished match's authoritative model and resolves its exact credential only when needed.
       const inheritedModelId: QModelId | null =
         mode === 'q_learning'
           ? (snap.model?.model_id ?? this.activeAuthoritativeModel?.model_id ?? null)
           : null;
+      const inheritedLlmConfig = mode === 'llm' ? await this.resolveActiveLlmLaunch() : null;
+      if (this.disposed || this.wallState !== 'RESULT_IDLE') {
+        this.terminalExitPending = false;
+        this.terminalExitMutex.reset();
+        return false;
+      }
+      if (mode === 'llm' && !inheritedLlmConfig) {
+        this.terminalExitPending = false;
+        this.terminalExitMutex.releaseWithError('密钥已清除或无法读取，请选择切换模型并重新配置。');
+        this.publishTerminalUi(true);
+        return false;
+      }
 
       // Create brand-new authoritative backend session BEFORE entering BOARD_STANDBY (NO auto AI start!)
-      const created = await createRealGameSession(mode, { modelId: inheritedModelId });
+      const created = await createRealGameSession(mode, {
+        modelId: inheritedModelId,
+        llm: inheritedLlmConfig,
+      });
       if (this.disposed || this.wallState !== 'RESULT_IDLE') {
         if (created.ok) void closeRealGameSession(created.session);
         this.terminalExitPending = false;
@@ -7559,9 +9058,7 @@ export class BlockWallEngine {
       }
       if (!created.ok) {
         this.terminalExitPending = false;
-        const msg = created.detail
-          ? `新对局创建失败 · ${created.message} (${created.detail})`
-          : `新对局创建失败 · ${created.message}`;
+        const msg = `新对局创建失败 · ${formatSafeBackendError(created)}`;
         this.terminalExitMutex.releaseWithError(msg);
         this.publishTerminalUi(true);
         return false;
@@ -7576,16 +9073,41 @@ export class BlockWallEngine {
           return false;
         }
       }
+      if (mode === 'llm' && inheritedLlmConfig !== null) {
+        const verified = verifyCreatedLlmSessionBinding(inheritedLlmConfig, created.session);
+        if (!verified.ok) {
+          void closeRealGameSession(created.session);
+          this.terminalExitPending = false;
+          this.terminalExitMutex.releaseWithError(`新对局 LLM 绑定核验失败 · ${verified.reason}`);
+          this.publishTerminalUi(true);
+          return false;
+        }
+      }
 
       this.activeAuthoritativeModel =
         mode === 'q_learning' ? (created.session.model ?? snap.model ?? null) : null;
+      this.activeAuthoritativeLlmBinding =
+        mode === 'llm' ? (created.session.llm ?? snap.llm ?? null) : null;
       this.precreatedStandbySession = created.session;
       this.precreatedStandbyRttMs = created.rttMs;
       this.terminalExitHandoffMode = mode;
+    } else if (action === 'change_model' && (snap.mode === 'llm' || snap.mode === 'q_learning')) {
+      // CHANGE MODEL: close finished session cleanly, preserve mode target to enter LLM Studio / Evolution Lab directly
+      void this.closeMatch();
+      if (this.precreatedStandbySession) {
+        const staleStandby = this.precreatedStandbySession;
+        this.precreatedStandbySession = null;
+        this.precreatedStandbyRttMs = null;
+        void closeRealGameSession(staleStandby);
+      }
+      this.activeBackendSession = null;
+      this.pendingBackendSession = null;
+      this.terminalExitHandoffMode = snap.mode;
     } else {
-      // 02 CHANGE MODE & 03 RETURN TO ORIGIN: close old session cleanly, create ZERO new games, clear Q model state!
+      // CHANGE MODE & RETURN TO ORIGIN: close old session cleanly, create ZERO new games, clear Q model & LLM credentials!
       void this.closeMatch();
       this.abortEvolutionRequestsAndReset(true);
+      this.abortLlmStudioRequestsAndReset(true);
       this.activeBackendSession = null;
       this.pendingBackendSession = null;
       this.terminalExitHandoffMode = null;
@@ -7628,6 +9150,49 @@ export class BlockWallEngine {
     if (action === 'play_again' && handoffMode) {
       // Reuse existing Phase 2 transition -> BOARD_CONSTRUCTING -> BOARD_STANDBY with fresh session ready!
       this.startPhase2TransitionForMode(handoffMode, true);
+      return;
+    }
+
+    if (action === 'change_model' && (handoffMode === 'llm' || handoffMode === 'q_learning')) {
+      const perturbations = this.clusterLayout.slots.map(() => ({
+        offsetPos: new THREE.Vector3(0, 0, 0),
+        offsetQuat: new THREE.Quaternion(),
+        linearVel: new THREE.Vector3(0, 0, 0),
+        angularVel: new THREE.Vector3(0, 0, 0),
+      }));
+      this.clusterRuntime = {
+        layout: this.clusterLayout,
+        formTracks: [],
+        formTotalDuration: 0,
+        reducedMotion,
+        startCameraPullback: this.baseCameraZ > 0 ? this.clusterCameraZ / this.baseCameraZ - 1 : 0,
+        startWallRotX: 0,
+        startWallRotY: 0,
+        startCamX: 0,
+        startCamY: 0,
+        perturbations,
+        formElapsed: 0,
+        orbitAngle: liveOrbitAngle,
+        microTime: liveMicroTime,
+      };
+      this.currentCameraPullback =
+        this.baseCameraZ > 0 ? this.clusterCameraZ / this.baseCameraZ - 1 : 0;
+      this.camera.position.set(0, 0, this.clusterCameraZ);
+      this.currentLookAt.set(0, 0, 0);
+      this.camera.lookAt(this.currentLookAt);
+      this.selectedMode = handoffMode;
+      this.panelShiftTarget = 1;
+      this.panelShiftProgress = 1;
+
+      if (handoffMode === 'llm') {
+        if (this.activeLlmLaunchConfig) {
+          this.llmState.hydrateFromLaunchConfig(this.activeLlmLaunchConfig.selection);
+        }
+        this.startLlmStudioScanEnter();
+      } else {
+        this.wallState = 'MODE_PANEL_OPEN';
+        this.enterEvolutionLab();
+      }
       return;
     }
 
@@ -8234,6 +9799,7 @@ export class BlockWallEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.abortEvolutionRequestsAndReset(true);
+    this.abortLlmStudioRequestsAndReset(true);
     void this.closeMatch();
 
     if (this.rafId) {

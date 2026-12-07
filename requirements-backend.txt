@@ -1,0 +1,9 @@
+# Versions exercised for the Phase II FastAPI backend on Python 3.14.4.
+fastapi==0.165.0
+pydantic==2.14.3
+uvicorn==0.54.0
+numpy==2.5.5
+openai==3.52.0
+httpx==0.28.1
+# The custom endpoint transport uses httpcore's SNI extension with a pinned IP.
+httpcore==1.0.9

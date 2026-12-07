@@ -12,6 +12,7 @@ import {
   HeroTypographyLayer,
   type HeroTypographyLayerHandle,
 } from './components/HeroTypographyLayer';
+import { LlmStudioOverlay } from './components/LlmStudioOverlay';
 import { ModeSelectionPanel } from './components/ModeSelectionPanel';
 import { NarrativeParamLab } from './components/NarrativeParamLab';
 import { TerminalResultPanel } from './components/TerminalResultPanel';
@@ -31,6 +32,8 @@ import type {
   HeroTypographyDiagnostics,
   HeroTypographyFrameSnapshot,
   HoveredPieceInfo,
+  LlmStudioSnapshot,
+  LlmValidationCheck,
   MatchSessionStatusSnapshot,
   ModeSelectionStateSnapshot,
   NarrativeConfig,
@@ -63,6 +66,10 @@ import {
   R2D_TOTAL_LIGATURE_CONDUITS,
   R2D_TYPOGRAPHY_CONFIG,
 } from './engine/heroTypography';
+import {
+  DEFAULT_BROWSER_STORAGE_CAPABILITIES,
+  type LlmPersonalDataConfirmAction,
+} from './engine/llmStudio';
 import { WALL_BLUEPRINT } from './engine/wallBlueprint';
 
 const INITIAL_CLEARANCE_CONFIG: ClearanceFullConfig = {
@@ -100,6 +107,7 @@ const INITIAL_MATCH_SESSION: MatchSessionStatusSnapshot = {
   phase: 'idle',
   mode: null,
   model: null,
+  llm: null,
   gameId: null,
   isSimulated: false,
   errorCode: null,
@@ -136,6 +144,72 @@ const INITIAL_EVOLUTION_LAB: EvolutionLabSnapshot = {
   confirmErrorMessage: null,
   canConfirm: false,
   canBack: false,
+  reducedMotion: false,
+};
+
+const INITIAL_LLM_STUDIO: LlmStudioSnapshot = {
+  active: false,
+  interactive: false,
+  scanMode: 'none',
+  scanProgress: 0,
+  catalogStatus: 'idle',
+  catalogErrorMessage: null,
+  providers: [],
+  selectedProviderId: null,
+  selectedProvider: null,
+  modelId: '',
+  isCatalogModel: false,
+  isCustomProvider: false,
+  useCustomBaseUrl: false,
+  customBaseUrl: '',
+  effectiveEndpointPreview: null,
+  resolvedEndpointKind: 'official',
+  requiresCustomEndpointConfirmation: false,
+  allowCustomEndpoint: false,
+  hasApiKey: false,
+  apiKeyLength: 0,
+  apiKeyClearSeq: 0,
+  securityNotice: null,
+  credentialScopeKey: null,
+  storageCapabilities: DEFAULT_BROWSER_STORAGE_CAPABILITIES,
+  credentialSource: 'none',
+  credentialLookupBusy: false,
+  credentialMutationBusy: false,
+  rememberKeyChecked: false,
+  editingSavedKey: false,
+  hasDraftApiKey: false,
+  storageNotice: null,
+  storedTempKeyCount: 0,
+  storedPersistentKeyCount: 0,
+  pendingDataConfirmAction: null,
+  capabilities: { tool_calling: null, reasoning_options: [] },
+  capabilitiesSource: 'unknown',
+  reasoningEffort: null,
+  allowBillableProbe: false,
+  pendingBillableConfirm: false,
+  activeValidationCheck: null,
+  staticStatus: 'not_checked',
+  connectionStatus: 'not_checked',
+  toolsStatus: 'not_checked',
+  unifiedValidationStatus: 'unverified',
+  reasoningCheck: 'not_checked',
+  validationStale: false,
+  validationErrorCode: null,
+  validationErrorMessage: null,
+  validationRttMs: null,
+  confirmPhase: 'idle',
+  confirmErrorMessage: null,
+  modelIdValid: false,
+  baseUrlValid: false,
+  canRunStaticCheck: false,
+  canRunConnectionCheck: false,
+  canRunToolsCheck: false,
+  canRunUnifiedValidation: false,
+  canConfirm: false,
+  canBack: false,
+  selectionSeq: 0,
+  resonanceSeq: 0,
+  resonanceActive: false,
   reducedMotion: false,
 };
 
@@ -180,6 +254,7 @@ export function App() {
     null
   );
   const [evolutionLab, setEvolutionLab] = useState<EvolutionLabSnapshot>(INITIAL_EVOLUTION_LAB);
+  const [llmStudio, setLlmStudio] = useState<LlmStudioSnapshot>(INITIAL_LLM_STUDIO);
   const [xrayUi, setXRayUi] = useState<XRayUiSnapshot>(INITIAL_XRAY_UI);
   const [gameplayTelemetry, setGameplayTelemetry] = useState<GameplayTelemetrySnapshot>(
     INITIAL_GAMEPLAY_TELEMETRY
@@ -268,6 +343,10 @@ export function App() {
 
   const handleEvolutionLabChange = useCallback((snapshot: EvolutionLabSnapshot) => {
     setEvolutionLab(snapshot);
+  }, []);
+
+  const handleLlmStudioChange = useCallback((snapshot: LlmStudioSnapshot) => {
+    setLlmStudio(snapshot);
   }, []);
 
   const handleXRayChange = useCallback((snapshot: XRayUiSnapshot) => {
@@ -496,6 +575,114 @@ export function App() {
     actionsRef.current?.retryEvolutionCatalog();
   }, []);
 
+  const handleLlmSelectProvider = useCallback((providerId: string) => {
+    actionsRef.current?.selectLlmProvider(providerId);
+  }, []);
+
+  const handleLlmSelectCatalogModel = useCallback((modelId: string) => {
+    actionsRef.current?.selectLlmCatalogModel(modelId);
+  }, []);
+
+  const handleLlmSetModelId = useCallback((value: string) => {
+    actionsRef.current?.setLlmModelId(value);
+  }, []);
+
+  const handleLlmSetUseCustomBaseUrl = useCallback((enabled: boolean) => {
+    actionsRef.current?.setLlmUseCustomBaseUrl(enabled);
+  }, []);
+
+  const handleLlmSetCustomBaseUrl = useCallback((value: string) => {
+    actionsRef.current?.setLlmCustomBaseUrl(value);
+  }, []);
+
+  const handleLlmSetAllowCustomEndpoint = useCallback((allowed: boolean) => {
+    actionsRef.current?.setLlmAllowCustomEndpoint(allowed);
+  }, []);
+
+  const handleLlmSetApiKey = useCallback((value: string) => {
+    actionsRef.current?.setLlmApiKey(value);
+  }, []);
+
+  const handleLlmCommitApiKeyBlur = useCallback(() => {
+    actionsRef.current?.commitLlmApiKeyBlur();
+  }, []);
+
+  const handleLlmSetRememberKey = useCallback((checked: boolean) => {
+    void actionsRef.current?.setLlmRememberKey(checked);
+  }, []);
+
+  const handleLlmStartEditSavedKey = useCallback(() => {
+    actionsRef.current?.startEditLlmSavedKey();
+  }, []);
+
+  const handleLlmSetDraftApiKey = useCallback((value: string) => {
+    actionsRef.current?.setLlmDraftApiKey(value);
+  }, []);
+
+  const handleLlmCancelEditSavedKey = useCallback(() => {
+    actionsRef.current?.cancelEditLlmSavedKey();
+  }, []);
+
+  const handleLlmSaveEditedKey = useCallback(() => {
+    void actionsRef.current?.saveEditedLlmKey();
+  }, []);
+
+  const handleLlmClearCurrentKey = useCallback(() => {
+    void actionsRef.current?.clearCurrentLlmCredential();
+  }, []);
+
+  const handleLlmRequestDataConfirm = useCallback((action: LlmPersonalDataConfirmAction) => {
+    actionsRef.current?.requestLlmDataConfirmAction(action);
+  }, []);
+
+  const handleLlmCancelDataConfirm = useCallback(() => {
+    actionsRef.current?.cancelLlmDataConfirmAction();
+  }, []);
+
+  const handleLlmConfirmDataAction = useCallback(() => {
+    void actionsRef.current?.confirmLlmDataAction();
+  }, []);
+
+  const handleLlmSetReasoningEffort = useCallback((effort: string | null) => {
+    actionsRef.current?.setLlmReasoningEffort(effort);
+  }, []);
+
+  const handleLlmValidate = useCallback((check: LlmValidationCheck) => {
+    void actionsRef.current?.validateLlmConfiguration(check);
+  }, []);
+
+  const handleLlmUnifiedValidate = useCallback(() => {
+    void actionsRef.current?.requestLlmUnifiedValidation();
+  }, []);
+
+  const handleLlmRequestToolsValidate = useCallback(() => {
+    actionsRef.current?.requestLlmToolsValidation();
+  }, []);
+
+  const handleLlmConfirmBillable = useCallback(() => {
+    void actionsRef.current?.confirmLlmBillableValidation();
+  }, []);
+
+  const handleLlmCancelBillable = useCallback(() => {
+    actionsRef.current?.cancelLlmBillableConfirm();
+  }, []);
+
+  const handleLlmConfirm = useCallback(() => {
+    void actionsRef.current?.confirmLlmConfiguration();
+  }, []);
+
+  const handleLlmBack = useCallback(() => {
+    actionsRef.current?.exitLlmStudio();
+  }, []);
+
+  const handleLlmRetryCatalog = useCallback(() => {
+    actionsRef.current?.retryLlmCatalog();
+  }, []);
+
+  const handleChangeModelFromGameplay = useCallback(() => {
+    actionsRef.current?.changeModelFromGameplay();
+  }, []);
+
   const projectInitializeAnchor = useCallback(() =>
     actionsRef.current?.projectGameplayPoint(0, 0, BOARD_HALF_SPAN), []);
 
@@ -576,6 +763,7 @@ export function App() {
         onStateChange={handleStateChange}
         onModeSelectionChange={handleModeSelectionChange}
         onEvolutionLabChange={handleEvolutionLabChange}
+        onLlmStudioChange={handleLlmStudioChange}
         onXRayChange={handleXRayChange}
         onGameplayTelemetryChange={handleGameplayTelemetryChange}
         onMatchSessionChange={handleMatchSessionChange}
@@ -610,8 +798,8 @@ export function App() {
       <ModeSelectionPanel
         open={wallState === 'MODE_PANEL_OPEN'}
         selectedMode={modeSelection?.selectedMode ?? null}
-        scanMode={evolutionLab.scanMode}
-        scanProgress={evolutionLab.scanProgress}
+        scanMode={llmStudio.scanMode !== 'none' ? llmStudio.scanMode : evolutionLab.scanMode}
+        scanProgress={llmStudio.scanMode !== 'none' ? llmStudio.scanProgress : evolutionLab.scanProgress}
         onSelectMode={handlePanelSelectMode}
         onBack={handlePanelBack}
         onConfirm={handlePanelConfirm}
@@ -623,6 +811,35 @@ export function App() {
         onConfirmModel={handleEvolutionConfirmModel}
         onBack={handleEvolutionBack}
         onRetryCatalog={handleEvolutionRetryCatalog}
+      />
+      <LlmStudioOverlay
+        snapshot={llmStudio}
+        onSelectProvider={handleLlmSelectProvider}
+        onSelectCatalogModel={handleLlmSelectCatalogModel}
+        onSetModelId={handleLlmSetModelId}
+        onSetUseCustomBaseUrl={handleLlmSetUseCustomBaseUrl}
+        onSetCustomBaseUrl={handleLlmSetCustomBaseUrl}
+        onSetAllowCustomEndpoint={handleLlmSetAllowCustomEndpoint}
+        onSetApiKey={handleLlmSetApiKey}
+        onCommitApiKeyBlur={handleLlmCommitApiKeyBlur}
+        onSetRememberKey={handleLlmSetRememberKey}
+        onStartEditSavedKey={handleLlmStartEditSavedKey}
+        onSetDraftApiKey={handleLlmSetDraftApiKey}
+        onCancelEditSavedKey={handleLlmCancelEditSavedKey}
+        onSaveEditedKey={handleLlmSaveEditedKey}
+        onClearCurrentKey={handleLlmClearCurrentKey}
+        onRequestDataConfirm={handleLlmRequestDataConfirm}
+        onCancelDataConfirm={handleLlmCancelDataConfirm}
+        onConfirmDataAction={handleLlmConfirmDataAction}
+        onSetReasoningEffort={handleLlmSetReasoningEffort}
+        onValidate={handleLlmValidate}
+        onRequestUnifiedValidate={handleLlmUnifiedValidate}
+        onRequestToolsValidate={handleLlmRequestToolsValidate}
+        onConfirmBillableValidate={handleLlmConfirmBillable}
+        onCancelBillableValidate={handleLlmCancelBillable}
+        onConfirm={handleLlmConfirm}
+        onBack={handleLlmBack}
+        onRetryCatalog={handleLlmRetryCatalog}
       />
       {!isTerminalWallState ? (
         <HeroOverlay
@@ -669,6 +886,7 @@ export function App() {
           onCycleAiSpeed={() => actionsRef.current?.cycleAiSpeed()}
           onToggleXRay={handleToggleXRay}
           onRecoverAiSession={() => actionsRef.current?.recoverAiSession()}
+          onChangeModel={handleChangeModelFromGameplay}
           onExit={handleGameplayExit}
         />
       </div>

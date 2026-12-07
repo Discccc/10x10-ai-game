@@ -325,11 +325,27 @@ export function XRayAnalysisOverlay({ snapshot, onToggleDrawer }: XRayAnalysisOv
     });
   }
 
+  const latestQObsRef = useRef(snapshot.observation);
+  latestQObsRef.current = snapshot.observation;
+
   useEffect(() => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
-    ctrl.sync(snapshot.active, snapshot.observation);
-  }, [snapshot.active, snapshot.observation]);
+    ctrl.sync(snapshot.active, latestQObsRef.current);
+  }, [
+    snapshot.active,
+    snapshot.observation.mode,
+    snapshot.observation.gameId,
+    snapshot.observation.lifecycleId,
+    snapshot.observation.runState,
+    snapshot.observation.stateVersion,
+    snapshot.observation.decisionId,
+    snapshot.observation.decisionStateVersion,
+    snapshot.observation.decisionStatus,
+    snapshot.observation.lastCommitDecisionId,
+    snapshot.observation.lastCommitFromVersion,
+    snapshot.observation.hasModelBindingFailure,
+  ]);
 
   useEffect(() => {
     return () => {

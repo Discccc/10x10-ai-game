@@ -45,7 +45,17 @@ export function ModeSelectionPanel({
   }
 
   const isQLearning = selectedMode === 'q_learning';
-  const confirmLabel = isQLearning ? 'SELECT MODEL' : '确认进入模式';
+  const isLlm = selectedMode === 'llm';
+  const confirmLabel = isQLearning
+    ? 'SELECT MODEL'
+    : isLlm
+      ? 'CONFIGURE LLM'
+      : '确认进入模式';
+  const confirmActionAttr = isQLearning
+    ? 'select-model'
+    : isLlm
+      ? 'configure-llm'
+      : 'start-mode';
 
   return (
     <aside
@@ -106,7 +116,7 @@ export function ModeSelectionPanel({
             className="mode-panel__confirm"
             tabIndex={interactive ? 0 : -1}
             disabled={!interactive || !selectedMode}
-            data-mode-confirm-action={isQLearning ? 'select-model' : 'start-mode'}
+            data-mode-confirm-action={confirmActionAttr}
             onClick={onConfirm}
           >
             {confirmLabel}

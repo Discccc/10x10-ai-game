@@ -5,6 +5,7 @@ import type {
   WallState,
   XRayUiSnapshot,
 } from '../engine/BlockWallEngine';
+import { formatProviderCompactTag } from '../engine/llmStudio';
 import type { FormalGameMode } from '../engine/wallBlueprint';
 
 interface GameplayHudProps {
@@ -24,12 +25,13 @@ interface GameplayHudProps {
   readonly onCycleAiSpeed: () => void;
   readonly onToggleXRay?: () => void;
   readonly onRecoverAiSession: () => void;
+  readonly onChangeModel?: () => void;
 }
 
 const MODE_DISPLAY_LABELS: Readonly<Record<FormalGameMode, string>> = {
   human: 'HUMAN PLAYER',
   q_learning: 'LINEAR Q-LEARNING',
-  llm: 'DEEPSEEK LLM AGENT',
+  llm: 'LLM AGENT',
 };
 
 /**
@@ -61,6 +63,7 @@ export function GameplayHud({
   onCycleAiSpeed,
   onToggleXRay,
   onRecoverAiSession,
+  onChangeModel,
 }: GameplayHudProps) {
   const mode = telemetry.mode ?? matchSession.mode;
   const isAiMode = mode === 'q_learning' || mode === 'llm';
@@ -94,6 +97,10 @@ export function GameplayHud({
   const canStep = canControl && ai.runState === 'paused' && !ai.singleStep;
   const canRestart = matchSession.gameId !== null && !matchSession.isSimulated &&
     (wallState === 'GAME_READY' || isFabricating);
+  const canChangeModel =
+    isAiMode &&
+    Boolean(onChangeModel) &&
+    (wallState === 'BOARD_STANDBY' || wallState === 'OPTICAL_FABRICATION' || wallState === 'GAME_READY');
   const showMoveStatus = wallState === 'GAME_READY' && mode === 'human' &&
     (matchSession.moveMessage !== null || matchSession.moveStatus === 'checking');
 
@@ -166,6 +173,49 @@ export function GameplayHud({
               >
                 {matchSession.model.model_id.toUpperCase()}
               </span>
+            ) : null}
+            {mode === 'llm' && matchSession.llm ? (
+              <span className="hud-llm-meta" data-hud-llm-binding="true">
+                <span
+                  className="hud-model-tag hud-model-tag--provider"
+                  data-hud-llm-provider={matchSession.llm.provider_id}
+                >
+                  {formatProviderCompactTag(matchSession.llm.provider_id)}
+                </span>
+                <span
+                  className="hud-model-tag hud-model-tag--llm-model"
+                  data-hud-llm-model={matchSession.llm.model_id}
+                  title={matchSession.llm.model_id}
+                >
+                  {matchSession.llm.model_id}
+                </span>
+                {matchSession.llm.reasoning_effort ? (
+                  <span
+                    className="hud-model-tag hud-model-tag--effort"
+                    data-hud-llm-reasoning={matchSession.llm.reasoning_effort}
+                  >
+                    {matchSession.llm.reasoning_effort.toUpperCase()}
+                  </span>
+                ) : null}
+                {matchSession.llm.endpoint_kind === 'custom' &&
+                matchSession.llm.provider_id !== 'custom' ? (
+                  <span className="hud-model-tag hud-model-tag--custom" data-hud-llm-endpoint="custom">
+                    CUSTOM
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+            {canChangeModel ? (
+              <button
+                type="button"
+                className="hud-change-model-btn"
+                onClick={onChangeModel}
+                data-hud-action="change-model"
+                tabIndex={visible ? 0 : -1}
+                title="关闭当前对局并切换模型或厂商配置"
+              >
+                CHANGE MODEL · 切换模型
+              </button>
             ) : null}
           </div>
         </div>

@@ -26,7 +26,7 @@ const MATERIAL_LABELS: Readonly<Record<MaterialTier, string>> = {
 const FORMAL_MODE_LABELS: Readonly<Record<FormalGameMode, string>> = {
   human: 'HUMAN PLAYER',
   q_learning: 'LINEAR Q-LEARNING',
-  llm: 'DEEPSEEK LLM AGENT',
+  llm: 'LLM AGENT',
 };
 
 export function HeroOverlay({
@@ -45,6 +45,10 @@ export function HeroOverlay({
     wallState === 'EVOLUTION_LAB' ||
     wallState === 'EVOLUTION_SCAN_EXIT' ||
     wallState === 'EVOLUTION_HANDOFF' ||
+    wallState === 'LLM_SCAN_ENTER' ||
+    wallState === 'LLM_STUDIO' ||
+    wallState === 'LLM_SCAN_EXIT' ||
+    wallState === 'LLM_HANDOFF' ||
     wallState === 'BOARD_STANDBY' ||
     wallState === 'RESONANCE_BOOT' ||
     wallState === 'OPTICAL_FABRICATION' ||

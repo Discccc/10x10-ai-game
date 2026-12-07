@@ -106,8 +106,7 @@ def test_T03_retry_uses_one_detached_environment(monkeypatch):
     def chat(messages, **kwargs):
         observed.append(messages[1]["content"])
         if len(observed) == 1:
-            # Force a concurrent lifecycle change while the detached agent retries.
-            rt.invalidate_lifecycle(s)
+            # Change the live fixture while the Agent is working from the admitted copy.
             env.game_state.score += 100
             return tool_action(1)
         return tool_action()
@@ -115,11 +114,26 @@ def test_T03_retry_uses_one_detached_environment(monkeypatch):
     monkeypatch.setattr(GameEnvironment, "validate_action", record)
     s.runner.llm_client.chat.side_effect = chat
     d = decide(s)
-    assert d.status == "stale" and d.action is None
+    assert d.status == "ready" and d.action is not None
     assert validated[0] == validated[1] and validated[0][1] == before
     assert observed[1].startswith(observed[0] + "\n\n【上次动作失败信息】")
     assert "invalid_piece_index" in observed[1]
-    assert s.current_decision.status == "stale" and s.state_version == 0
+    assert s.state_version == 0
+
+
+def test_T03_lifecycle_change_prevents_next_model_request():
+    s = session_for("llm")
+    environment(s).game_state.available_pieces[1] = None
+    chat = s.runner.llm_client.chat
+
+    def invalidate(**kwargs):
+        rt.invalidate_lifecycle(s)
+        return tool_action(1)
+
+    chat.side_effect = invalidate
+    d = decide(s)
+    assert d.status == "stale" and d.action is None
+    assert chat.call_count == 1 and s.state_version == 0
 
 
 @pytest.mark.parametrize("case,count", [("exhausted", 3), ("nonretry", 1), ("json", 1),

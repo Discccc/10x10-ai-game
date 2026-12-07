@@ -86,6 +86,7 @@ export class LlmTraceObserver {
   private paused = false;
   private reading = false;
   private notice: TraceNotice | null = null;
+  private lastEmitted: LlmTraceSnapshot | null = null;
   private readonly publish: (snapshot: LlmTraceSnapshot) => void;
   private readonly fetchPage: typeof readRealLlmTrace;
 
@@ -157,11 +158,21 @@ export class LlmTraceObserver {
   }
 
   private emit() {
-    this.publish({
+    const next: LlmTraceSnapshot = {
       current: this.currentKey ? this.reads.get(this.currentKey)?.record ?? null : null,
       lastCommitted: this.committedKey ? this.reads.get(this.committedKey)?.record ?? null : null,
       notice: this.notice,
-    });
+    };
+    if (
+      this.lastEmitted &&
+      this.lastEmitted.current === next.current &&
+      this.lastEmitted.lastCommitted === next.lastCommitted &&
+      this.lastEmitted.notice === next.notice
+    ) {
+      return;
+    }
+    this.lastEmitted = next;
+    this.publish(next);
   }
 
   private schedule(key: string, read: TraceRead, delay: number) {

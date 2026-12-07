@@ -1,11 +1,14 @@
 """Safe LLM projections and bounded histories, serialized under the session lock."""
 from collections import deque
 from dataclasses import dataclass, field
-import json
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
+from agents.llm.llm_agent import decode_tool_arguments
 from agents.llm.observation import format_observation
+from agents.llm.providers import LLMResponse, ToolCall
+from agents.llm.providers.contracts import ERROR_MESSAGES
+from agents.llm.tools.schemas import PlacePieceArgs
 from api.schemas import (
     DecisionFailure, TraceEvent, TraceFailure, TraceMessage, TraceModelRequest,
     TraceModelResponse, TraceObservation, TracePage, TraceRetry, TraceToolCall, TraceUsage,
@@ -20,11 +23,15 @@ MAX_TEXT = 4096
 _TERMINAL = {"decision_terminated", "state_updated"}
 _EVENT = TypeAdapter(TraceEvent)
 
-_MODELS = {"deepseek-flash", "deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash", "deepseek-v4-pro"}
-_FINISH_REASONS = {"stop", "length", "content_filter", "tool_calls", "function_call", "insufficient_system_resource"}
 _FAILURES = {
+    **ERROR_MESSAGES,
     "model_request_failed": "模型调用失败",
     "invalid_tool_selection": "工具调用选择无效",
+    "invalid_tool_count": "模型返回了多于一个工具调用",
+    "invalid_tool_name": "该工具不存在",
+    "no_tool_call": "模型正常结束但没有提交放置工具调用",
+    "output_truncated": "模型输出预算耗尽，未生成完整工具调用",
+    "context_length_exceeded": "输入与输出预算超出模型上下文长度",
     "invalid_tool_json": "工具参数不是有效 JSON",
     "invalid_tool_arguments": "工具参数校验失败",
     "invalid_position": "该位置不可放置",
@@ -62,7 +69,26 @@ def _board_text(state, text):
     return None
 
 
-def _request(model, messages, tools, state, board_text):
+def _reasoning_text(payload):
+    """Flatten the reasoning parameters actually sent into a short safe string."""
+    if not isinstance(payload, dict) or not payload:
+        return None
+    parts = []
+    for key in sorted(payload):
+        value = payload[key]
+        if isinstance(value, dict):
+            inner = ".".join(f"{name}={item}" for name, item in sorted(value.items())
+                             if type(item) in (str, int, bool))
+            if inner:
+                parts.append(f"{key}.{inner}")
+        elif type(value) in (str, int, bool):
+            parts.append(f"{key}={value}")
+    text = " · ".join(parts)
+    return text if text and len(text) <= 128 else None
+
+
+def _request(identity, messages, tools, state, board_text, max_output_tokens, applied_reasoning):
+    provider_id, model_id, reasoning_effort = identity
     safe_text = _board_text(state, board_text)
     projected = []
     # The Agent constructs exactly one system and one user message.
@@ -78,46 +104,37 @@ def _request(model, messages, tools, state, board_text):
         else:
             projected.append(TraceMessage(role=role, representation="redacted", text=None))
     tool_names = [name for tool in tools[:1]
-                  if (name := _known(tool["function"]["name"], {"place_piece"})) is not None]
-    return TraceModelRequest(model=_known(model, _MODELS), tool_names=tool_names, messages=projected)
+                  if (name := _known(tool.name, {"place_piece"})) is not None]
+    budget = max_output_tokens if type(max_output_tokens) is int and 0 < max_output_tokens <= 393216 else None
+    return TraceModelRequest(provider_id=provider_id, model=model_id, reasoning_effort=reasoning_effort,
+                             tool_names=tool_names, messages=projected, max_output_tokens=budget,
+                             applied_reasoning=_reasoning_text(applied_reasoning))
 
 
-def _response(response):
-    choices = getattr(response, "choices", None)
-    choice = choices[0] if choices else None
-    usage = getattr(response, "usage", None)
-
-    def count(name):
-        value = getattr(usage, name, None)
-        return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
-
+def _response(response: LLMResponse):
+    usage = response.usage
     return TraceModelResponse(
-        model=_known(getattr(response, "model", None), _MODELS),
-        finish_reason=_known(getattr(choice, "finish_reason", None), _FINISH_REASONS),
+        provider_id=response.provider_id, model=response.model_id, finish_reason=response.finish_reason,
+        truncated=response.finish_reason == "length",
+        tool_call_count=len(response.tool_calls),
         usage=None if usage is None else TraceUsage(
-            prompt_tokens=count("prompt_tokens"), completion_tokens=count("completion_tokens"),
-            total_tokens=count("total_tokens"),
+            prompt_tokens=usage.input_tokens, completion_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens, reasoning_tokens=usage.reasoning_tokens,
         ),
     )
 
 
-def _tool(call):
-    function = getattr(call, "function", None)
-    name = _known(getattr(function, "name", None), {"place_piece"})
-    arguments = getattr(function, "arguments", None)
-    if type(arguments) is not str:
+def _tool(call: ToolCall):
+    name = _known(call.name, {"place_piece"})
+    if type(call.arguments_json) is not str:
         return TraceToolCall(tool_name=name, arguments_preview=None, representation="unavailable")
-    if name is not None and len(arguments) <= MAX_TEXT:
+    if name is not None and len(call.arguments_json) <= MAX_TEXT:
         try:
-            values = json.loads(arguments)
-        except (ValueError, RecursionError):
-            values = None
-        # This projects display fields only. The original tool parser and schema decide validity.
-        bounds = {"piece_index": 2, "anchor_row": 9, "anchor_col": 9}
-        if (type(values) is dict and values.keys() == bounds.keys()
-                and all(type(values[k]) is int and 0 <= values[k] <= bound for k, bound in bounds.items())):
-            preview = json.dumps({k: values[k] for k in bounds}, separators=(",", ":"))
-            return TraceToolCall(tool_name=name, arguments_preview=preview, representation="safe")
+            values = PlacePieceArgs.model_validate(decode_tool_arguments(call.arguments_json))
+        except (ValidationError, ValueError, RecursionError):
+            pass
+        else:
+            return TraceToolCall(tool_name=name, arguments_preview=values.model_dump_json(), representation="safe")
     return TraceToolCall(tool_name=name, arguments_preview=None, representation="redacted")
 
 
@@ -127,19 +144,17 @@ def project_agent(kind, data):
         state, board_text = data
         yield kind, TraceObservation(state=state, board_text=_board_text(state, board_text))
     elif kind == "model_request_started":
-        client, *request = data
-        yield kind, _request(getattr(client, "model", None), *request)
+        yield kind, _request(*data)
     elif kind == "model_response":
         yield kind, _response(*data)
     elif kind == "model_request_failed":
-        yield kind, TraceFailure(failure=safe_failure(kind))
+        yield kind, TraceFailure(failure=safe_failure(data[0]))
     elif kind == "tool_calls":
-        calls = getattr(getattr(data[0], "message", None), "tool_calls", None)
-        if isinstance(calls, (tuple, list)):
-            for call in calls[:MAX_EVENTS]:
-                yield "tool_call", _tool(call)
-            if len(calls) > MAX_EVENTS:
-                raise ValueError("tool call projection exceeds event capacity")
+        calls, = data
+        for call in calls[:MAX_EVENTS]:
+            yield "tool_call", _tool(call)
+        if len(calls) > MAX_EVENTS:
+            raise ValueError("tool call projection exceeds event capacity")
     elif kind == "validation":
         stage, action, code, retry = data
         yield kind, TraceValidation(stage=stage, outcome="accepted" if code is None else "rejected",
@@ -164,6 +179,8 @@ class TraceRecord:
     evicted_through: int = 0
     total_bytes: int = 0
     degraded: bool = False
+    attempts: int = 0
+    usage_totals: dict[str, int] | None = None
 
     def matches(self, decision):
         return (self.game_id, self.lifecycle_id, self.decision_id, self.state_version) == (
@@ -182,8 +199,29 @@ class TraceRecord:
                 duration_ms=duration_ms, attempt_index=attempt, type=kind, payload=payload,
             ))
             self._store(kind, _EVENT.dump_json(event, warnings="error"))
+            self._account(kind, payload, attempt)
         except Exception:
             self.degraded = True
+
+    def _account(self, kind, payload, attempt):
+        """Track real attempt count and cumulative usage for the terminal summary."""
+        if type(attempt) is int and attempt > self.attempts:
+            self.attempts = attempt
+        if kind != "model_response":
+            return
+        usage = getattr(payload, "usage", None)
+        if usage is None:
+            return
+        totals = self.usage_totals or {"prompt_tokens": 0, "completion_tokens": 0,
+                                       "total_tokens": 0, "reasoning_tokens": 0}
+        counted = False
+        for name in totals:
+            value = getattr(usage, name, None)
+            if type(value) is int:
+                totals[name] += value
+                counted = True
+        if counted:
+            self.usage_totals = totals
 
     def _store(self, kind, data):
         if len(data) > MAX_BYTES:

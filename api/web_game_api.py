@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 import inspect
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Request, Response
@@ -9,7 +10,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BeforeValidator, Field
 
+from agents.llm.budget import output_budget, request_timeout
+from agents.llm.providers import BaseLLMProvider, ProviderConfig, ProviderError, create_provider
+from agents.llm.providers.contracts import ERROR_MESSAGES
 from api import decision_runtime as runtime
+from api.llm_models import router as llm_models_router
 from api.llm_trace import DEFAULT_LIMIT, MAX_PAGE_LIMIT
 from api.decision_workers import DecisionWorkers
 from api.game_session import create_game_session
@@ -78,6 +83,14 @@ ERRORS = {
     "rollback_failed": (500, "对局恢复失败，已封闭", False),
     "internal_error": (500, "内部服务错误", False),
 }
+PROVIDER_HTTP_ERRORS = {
+    "provider_auth_failed": (401, False), "provider_quota_exceeded": (402, False),
+    "provider_permission_denied": (403, False), "provider_rate_limited": (429, True),
+    "provider_unavailable": (503, True), "provider_probe_busy": (503, True),
+    "provider_timeout": (504, True), "decision_timeout": (504, True),
+    "provider_connection_failed": (502, True), "provider_invalid_response": (502, False),
+    "provider_redirect_blocked": (502, False), "provider_aborted": (502, True),
+}
 ERROR_MODELS = {code: {"model": ErrorResponse} for code in (404, 409, 422, 503, 500)}
 
 
@@ -109,7 +122,7 @@ def _session(request, game_id):
     return session
 
 
-def _invoke_session_factory(factory, mode, seed, *, model_id, model_registry):
+def _invoke_session_factory(factory, mode, seed, *, model_id, model_registry, llm_provider=None):
     try:
         params = inspect.signature(factory).parameters
     except (TypeError, ValueError):
@@ -122,6 +135,8 @@ def _invoke_session_factory(factory, mode, seed, *, model_id, model_registry):
         model_registry.resolve_for_session(model_id)
     if has_var_kw or "model_registry" in params:
         kwargs["model_registry"] = model_registry
+    if llm_provider is not None:
+        kwargs["llm_provider"] = llm_provider
     return factory(mode, seed, **kwargs)
 
 
@@ -137,6 +152,7 @@ async def _lifespan(app):
         app.state.registry_lock = registry_lock
         app.state.q_model_registry = q_model_registry
         app.state.workers = workers
+        app.state.llm_probe_slots = BoundedSemaphore(2)
         yield
     finally:
         def cleanup():
@@ -150,8 +166,18 @@ async def _lifespan(app):
         await run_in_threadpool(cleanup)
 
 
-def create_app(*, q_model_registry: QModelRegistry | None = None):
+def create_app(*, q_model_registry: QModelRegistry | None = None,
+               llm_provider_factory: Callable[[ProviderConfig], BaseLLMProvider] = create_provider):
     app = FastAPI(lifespan=_lifespan, responses=ERROR_MODELS)
+    app.state.llm_provider_factory = llm_provider_factory
+    app.include_router(llm_models_router)
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(request, exc):
+        status, retryable = PROVIDER_HTTP_ERRORS.get(exc.code, (422, False))
+        return JSONResponse(status_code=status, content={"error": {
+            "code": exc.code, "message": ERROR_MESSAGES[exc.code], "retryable": retryable,
+        }})
     if q_model_registry is not None:
         app.state._configured_q_model_registry = q_model_registry
 
@@ -175,18 +201,32 @@ def create_app(*, q_model_registry: QModelRegistry | None = None):
     def create_game(body: CreateGameRequest, request: Request):
         if body.mode != "q_learning" and body.model_id is not None:
             raise runtime.RuntimeRejected("model_not_applicable")
+        if body.llm is not None and body.mode != "llm":
+            raise ProviderError("llm_config_not_applicable")
         try:
+            provider = None
+            if body.llm is not None:
+                # The request timeout must scale with the output ceiling: a thinking
+                # decision capped at 16K tokens cannot finish inside 30 seconds.
+                budget = output_budget(body.llm.provider_id, body.llm.model_id, body.llm.reasoning_effort)
+                config = body.llm.resolve(body.llm.api_key, timeout=request_timeout(budget))
+                provider = request.app.state.llm_provider_factory(config)
             session = _invoke_session_factory(
                 create_game_session,
                 body.mode,
                 body.seed,
                 model_id=body.model_id,
                 model_registry=request.app.state.q_model_registry,
+                llm_provider=provider,
             )
         except UnknownModelIdError:
             raise runtime.RuntimeRejected("unknown_model_id") from None
         except ModelUnavailableError:
             raise runtime.RuntimeRejected("model_unavailable") from None
+        except ProviderError:
+            if body.llm is None:
+                raise runtime.RuntimeRejected("llm_unavailable") from None
+            raise
         except runtime.RuntimeRejected:
             raise
         except Exception:

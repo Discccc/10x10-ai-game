@@ -37,7 +37,7 @@ const TEAM_MEMBERS_ORDERED = [
 const MIND_MODES_HORIZONTAL = [
   'Human Player',
   'Linear Q-learning',
-  'DeepSeek Agent',
+  'LLM Agent',
 ] as const;
 
 const GITHUB_REPO_LABEL = 'github.com/Discccc/10x10-ai-game';

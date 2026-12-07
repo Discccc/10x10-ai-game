@@ -5,7 +5,16 @@ from game.schemas import StepResult
 
 class PlacePieceTool(BaseTool):
     name="place_piece"
-    description="在棋盘上指定位置放置一个方块"
+    # The single-call contract is part of the tool definition, not only the
+    # system prompt: vendors that ignore system instructions still read the
+    # tool description, and it is the last place the constraint can be stated.
+    description=(
+        "在棋盘上放置当前这一个方块。"
+        "每次响应必须且只能调用本工具一次："
+        "不要返回零个调用，也不要返回两个或更多调用；"
+        "禁止并行调用，禁止在一次响应中连续提交多个方块。"
+        "提交后等待系统返回更新后的棋盘，再进行下一次决策。"
+    )
     args_schema=PlacePieceArgs
 
 

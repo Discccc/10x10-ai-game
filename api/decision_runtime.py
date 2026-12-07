@@ -10,7 +10,8 @@ from time import monotonic, perf_counter
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
-from agents.llm.llm_agent import LLMAgent
+from agents.llm.llm_agent import DECISION_TIMEOUT, LLMAgent, ToolDecisionError
+from agents.llm.providers import ProviderError, RequestControl
 from game.schemas import StepResult
 from agents.q_learning.linear_q_agent import NonFiniteScore
 from api.q_analysis import evaluate_q_snapshot
@@ -179,6 +180,12 @@ def _trace_runtime_locked(session, decision, kind, *, action=None, intent=None, 
             if not receipt.result.success or receipt.result.error is not None:
                 raise ValueError("Trace requires a successful receipt without error text")
             payload["receipt"] = receipt
+        if kind in ("decision_ready", "decision_terminated"):
+            # Real attempt count and cumulative usage across every retried request.
+            if record.attempts:
+                payload["attempts"] = record.attempts
+            if record.usage_totals is not None:
+                payload["usage_totals"] = dict(record.usage_totals)
         duration_ms = None if started is None else (observed_at - started) * 1000
         _trace_event_locked(record, kind, payload, observed_at, duration_ms=duration_ms)
     except Exception:
@@ -210,7 +217,7 @@ def _require_model_binding(session, weights=None):
     return identity
 
 
-def _capture(session, decision):
+def _capture(session, decision, deadline, clock):
     _require_model_binding(session)
     env = _environment(session)
     if session.mode == "q_learning":
@@ -226,8 +233,18 @@ def _capture(session, decision):
     observer = None
     if _trace_record(session, decision, writing=True) is not None:
         observer = partial(_observe_llm, session, decision)
-    agent = LLMAgent(session.runner.llm_client, env.decision_copy(), observer=observer)
+    control = RequestControl(deadline, partial(_llm_cancelled, session, decision), clock)
+    agent = LLMAgent(session.runner.llm_client, env.decision_copy(), observer=observer, control=control)
     return partial(_llm_decision, agent)
+
+
+def _llm_cancelled(session, decision):
+    # Share the lifecycle lock with close/cancel and release it before any HTTP I/O.
+    with session.lock:
+        current = session.current_decision
+        return (session.closed or session.lifecycle_id != decision.lifecycle_id
+                or session.state_version != decision.state_version or current is None
+                or current.decision_id != decision.decision_id or current.status != "computing")
 
 
 def _switch_pause(session, paused):
@@ -271,8 +288,8 @@ def _check_admission(session, game_id, lifecycle_id, state_version, purpose, con
     return None
 
 
-def _reserve(session, status, *, admitted_at=None, trace_deadline=None):
-    admitted_at = monotonic() if admitted_at is None else admitted_at
+def _reserve(session, status, *, admitted_at=None, trace_deadline=None, clock=monotonic):
+    admitted_at = clock() if admitted_at is None else admitted_at
     decision = Decision(str(uuid4()), session.game_id, session.lifecycle_id, session.state_version, status)
     previous = session.current_decision
     if session.mode == "q_learning" and previous is not None:
@@ -288,7 +305,8 @@ def _reserve(session, status, *, admitted_at=None, trace_deadline=None):
         except Exception:
             session.llm_traces.current = None
     try:
-        return decision, _capture(session, decision)
+        deadline = admitted_at + DECISION_TIMEOUT if trace_deadline is None else trace_deadline
+        return decision, _capture(session, decision, deadline, clock)
     except Exception:
         if session._model_binding_invalid:
             return session.current_decision, None
@@ -302,6 +320,9 @@ def _compute(compute):
         action, failure, analysis = compute()
     except NonFiniteScore:
         action, failure = None, Failure("non_finite_score", "Q-learning 评分包含非有限值")
+    except (ProviderError, ToolDecisionError) as error:
+        issue = llm_trace.safe_failure(error.code)
+        action, failure = None, Failure(issue.code, issue.message)
     except JSONDecodeError:
         action, failure = None, Failure("invalid_tool_json", "工具参数不是有效 JSON")
     except ValidationError:
@@ -405,6 +426,7 @@ def _session_view(session):
     env = session.runner if session.mode == "human" else _environment(session)
     return dict(game_id=session.game_id, mode=session.mode,
                 status="failed" if session._model_binding_invalid else session.status, model=identity,
+                llm=session.llm_identity,
                 lifecycle_id=session.lifecycle_id, state_version=session.state_version,
                 successful_steps=session.successful_steps, control_revision=session.control_revision,
                 run_state=session.run_state, decision=session.current_decision, last_failure=session.last_failure,

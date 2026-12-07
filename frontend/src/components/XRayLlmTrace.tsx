@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { countOccupiedBoardCells, type TraceAttempt, type TraceEvent } from '../engine/gameApiClient';
+import { formatProviderDisplayName, formatReasoningOptionLabel } from '../engine/llmStudio';
 import { LLM_TRACE_LABELS as L, LLM_TRACE_NOTICES, LLM_VALIDATION_LABELS, XRAY_BILINGUAL } from '../engine/xrayBilingual';
 import {
   confirmedCommitGhost, deriveLlmGhosts, EMPTY_LLM_TRACE, LlmTraceObserver,
@@ -36,9 +37,23 @@ export function useLlmXRay(snapshot: XRayUiSnapshot) {
       controller.current = null;
     };
   }, []);
+  const latestObsRef = useRef(obs);
+  latestObsRef.current = obs;
   useEffect(() => {
-    controller.current?.sync(active, obs, viewState !== 'EXITING_XRAY');
-  }, [active, obs, viewState]);
+    controller.current?.sync(active, latestObsRef.current, viewState !== 'EXITING_XRAY');
+  }, [
+    active,
+    viewState,
+    obs.mode,
+    obs.gameId,
+    obs.lifecycleId,
+    obs.runState,
+    obs.decisionId,
+    obs.decisionStateVersion,
+    obs.decisionStatus,
+    obs.lastCommitDecisionId,
+    obs.lastCommitFromVersion,
+  ]);
   useEffect(() => {
     if (!active || !paused || obs.mode !== 'llm') setSelection(null);
   }, [active, paused, obs.mode]);
@@ -64,9 +79,18 @@ export function useLlmXRay(snapshot: XRayUiSnapshot) {
   const attempt = events.filter(event => event.attempt_index !== null).at(-1)?.attempt_index ?? null;
   const modelEvent = events.filter(event => (event.type === 'model_request_started' || event.type === 'model_response') &&
     event.payload.model !== null).at(-1);
-  const model = modelEvent?.type === 'model_request_started' || modelEvent?.type === 'model_response'
-    ? modelEvent.payload.model : null;
+  const model = (modelEvent?.type === 'model_request_started' || modelEvent?.type === 'model_response'
+    ? modelEvent.payload.model : null) ?? obs.llm?.model_id ?? null;
+  const providerEvent = events.filter(event =>
+    (event.type === 'model_request_started' || event.type === 'model_response') &&
+    event.payload.provider_id != null).at(-1);
+  const providerId = (providerEvent?.type === 'model_request_started' || providerEvent?.type === 'model_response'
+    ? providerEvent.payload.provider_id ?? null : null) ?? obs.llm?.provider_id ?? null;
   const lastRequest = events.filter(event => event.type === 'model_request_started').at(-1);
+  const reasoningEffort = lastRequest?.type === 'model_request_started' && lastRequest.payload.reasoning_effort !== undefined
+    ? lastRequest.payload.reasoning_effort
+    : (obs.llm ? obs.llm.reasoning_effort : undefined);
+  const endpointKind = obs.llm?.endpoint_kind ?? null;
   const decisionStatus = source === 'current' ? obs.decisionStatus : (record ? 'consumed' : null);
   const waiting = !historical && decisionStatus === 'computing' && lastRequest !== undefined &&
     !events.some(event => event.seq > lastRequest.seq && ['model_response', 'model_request_failed', 'decision_terminated'].includes(event.type));
@@ -81,7 +105,8 @@ export function useLlmXRay(snapshot: XRayUiSnapshot) {
 
   return {
     slots, source, record, events, detail, historical, waiting, canInspect, paused,
-    pieces, occupied, score, attempt, model, inputVersion, decisionStatus, ghosts,
+    pieces, occupied, score, attempt, providerId, model, reasoningEffort, endpointKind,
+    inputVersion, decisionStatus, ghosts,
     finishCommitPulse() {
       setFinishedCommitPulse(commitKey);
     },
@@ -114,7 +139,28 @@ export function LlmObservationSummary({ view, snapshot }: { view: View; snapshot
         {view.pieces === null ? NO_VALUE : `${view.pieces.filter(Boolean).length}/3`}
       </Datum>
       <Datum label="LIVE STEPS · 实时成功步数">{obs.successfulSteps}</Datum>
-      <Datum label="MODEL · 公开模型">{view.model ?? NO_VALUE}</Datum>
+      <Datum label="PROVIDER · 模型厂商">
+        <span data-xray-llm-provider={view.providerId ?? ''}>
+          {view.providerId ? formatProviderDisplayName(view.providerId) : NO_VALUE}
+        </span>
+      </Datum>
+      <Datum label="MODEL · 公开模型">
+        <span className="llm-trace-model-id" data-xray-llm-model={view.model ?? ''} title={view.model ?? undefined}>
+          {view.model ?? NO_VALUE}
+        </span>
+      </Datum>
+      <Datum label="REASONING · 推理强度">
+        <span data-xray-llm-reasoning={view.reasoningEffort ?? (view.reasoningEffort === null ? 'default' : '')}>
+          {view.reasoningEffort === undefined
+            ? NO_VALUE
+            : formatReasoningOptionLabel(view.reasoningEffort)}
+        </span>
+      </Datum>
+      {view.endpointKind ? (
+        <Datum label="ENDPOINT · 端点类型">
+          {view.endpointKind === 'custom' ? 'CUSTOM · 自定义 HTTPS' : 'OFFICIAL · 官方默认'}
+        </Datum>
+      ) : null}
       <Datum label="DECISION · 决策状态">{view.decisionStatus ? L[view.decisionStatus] : L.noDecision}</Datum>
     </dl>
   );
@@ -177,17 +223,29 @@ function actionText(event: TraceEvent) {
 }
 
 function Tokens({ event }: { event: Extract<TraceEvent, { type: 'model_response' }> }) {
+  const usage = event.payload.usage;
   return (
-    <span className="llm-trace-tokens">
-      <span>IN 输入 {count(event.payload.usage?.prompt_tokens)}</span>
-      <span>OUT 输出 {count(event.payload.usage?.completion_tokens)}</span>
-      <span>TOTAL 总计 {count(event.payload.usage?.total_tokens)}</span>
+    <span className="llm-trace-tokens" data-xray-llm-usage="true">
+      <span>IN 输入 {count(usage?.prompt_tokens)}</span>
+      <span>OUT 输出 {count(usage?.completion_tokens)}</span>
+      <span>TOTAL 总计 {count(usage?.total_tokens)}</span>
+      <span>REASONING 推理 {count(usage?.reasoning_tokens)}</span>
       <span>TOKENS · Token 数</span>
     </span>
   );
 }
 
 function eventCue(event: TraceEvent, snapshot: XRayUiSnapshot) {
+  if (event.type === 'model_request_started') {
+    const parts: string[] = [];
+    if (event.payload.provider_id) {
+      parts.push(formatProviderDisplayName(event.payload.provider_id));
+    }
+    if (event.payload.reasoning_effort) {
+      parts.push(`EFFORT ${event.payload.reasoning_effort.toUpperCase()}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }
   if (event.type === 'validation') return `${L[event.payload.stage]} / ${L[event.payload.outcome]}`;
   if (event.type === 'retry_started') return `ERROR FEEDBACK · 错误反馈 ${event.payload.previous_attempt} → ${event.attempt_index}`;
   if (event.type === 'decision_terminated') return L[event.payload.outcome];
@@ -215,7 +273,7 @@ function EventRow({ event, view, snapshot }: { event: TraceEvent; view: View; sn
         <span className="llm-trace-event-time">
           <span>ELAPSED 累计 {ms(event.elapsed_ms)}</span>
           {(event.type === 'model_response' || event.type === 'model_request_failed') &&
-            <span>SDK 请求 {ms(event.duration_ms)}</span>}
+            <span>REQ 请求 {ms(event.duration_ms)}</span>}
           {(event.type === 'state_updated' || event.type === 'execution_failed') &&
             <span>EXEC 执行 {ms(event.duration_ms)}</span>}
         </span>
@@ -285,7 +343,13 @@ function EventDetails({ event, record, snapshot }: { event: TraceEvent; record: 
   const failure = failureOf(event);
   const action = actionText(event);
   const durationLabel = event.type === 'model_response' || event.type === 'model_request_failed'
-    ? 'SDK DURATION · 请求耗时' : 'DURATION · 实测区间';
+    ? 'REQUEST DURATION · 请求耗时' : 'DURATION · 实测区间';
+  const eventProviderId =
+    'provider_id' in p && p.provider_id
+      ? p.provider_id
+      : (event.type === 'model_request_started' || event.type === 'model_response')
+        ? (snapshot.observation.llm?.provider_id ?? null)
+        : null;
   return (
     <>
       <dl className="llm-trace-event-detail">
@@ -296,13 +360,29 @@ function EventDetails({ event, record, snapshot }: { event: TraceEvent; record: 
         <Datum label={durationLabel}>{ms(event.duration_ms)}</Datum>
         {action && <Datum label="ACTION · 落点，零基坐标">{action}</Datum>}
         {failure && <Datum label="FAILURE · 公开失败信息">{failure.code} · {failure.message}</Datum>}
-        {'model' in p && <Datum label="MODEL · 公开模型">{p.model ?? NO_VALUE}</Datum>}
+        {eventProviderId && <Datum label="PROVIDER · 模型厂商">{formatProviderDisplayName(eventProviderId)}</Datum>}
+        {'model' in p && (
+          <Datum label="MODEL · 公开模型">
+            <span className="llm-trace-model-id">{p.model ?? NO_VALUE}</span>
+          </Datum>
+        )}
         {event.type === 'observation' && <>
           <Datum label="BOARD · 输入棋盘">10×10 · {countOccupiedBoardCells(event.payload.state.board)}/100</Datum>
           <Datum label="SCORE · 输入分数">{event.payload.state.score}</Datum>
           <Datum label="BOARD TEXT · 棋盘观测文本">{event.payload.board_text === null ? NO_VALUE : 'SAFE · 可在公开数据中读取'}</Datum>
         </>}
         {event.type === 'model_request_started' && <>
+          <Datum label="REASONING EFFORT · 推理强度">
+            {event.payload.reasoning_effort !== undefined
+              ? formatReasoningOptionLabel(event.payload.reasoning_effort)
+              : snapshot.observation.llm
+                ? formatReasoningOptionLabel(snapshot.observation.llm.reasoning_effort)
+                : NO_VALUE}
+          </Datum>
+          {event.payload.max_output_tokens != null &&
+            <Datum label="MAX OUTPUT · 本次输出预算">{count(event.payload.max_output_tokens)} TOKENS · Token</Datum>}
+          {event.payload.applied_reasoning &&
+            <Datum label="APPLIED REASONING · 实际推理配置">{event.payload.applied_reasoning}</Datum>}
           <Datum label="TOOLS · 公开工具">{event.payload.tool_names.join(', ') || NO_VALUE}</Datum>
           {event.payload.messages.map((message, index) =>
             <Datum key={index} label={message.role === 'system' ? 'SYSTEM · 系统消息' : 'USER · 用户消息'}>
@@ -311,6 +391,14 @@ function EventDetails({ event, record, snapshot }: { event: TraceEvent; record: 
         </>}
         {event.type === 'model_response' && <>
           <Datum label="FINISH REASON · 返回结束原因">{event.payload.finish_reason ?? NO_VALUE}</Datum>
+          <Datum label="TOOL CALLS · 实际工具调用数">
+            {event.payload.tool_call_count == null ? NO_VALUE
+              : `${event.payload.tool_call_count} · ${event.payload.tool_call_count === 1 ? '符合单步契约' : '违反单步契约'}`}
+          </Datum>
+          <Datum label="TRUNCATED · 是否输出截断">
+            {event.payload.truncated === undefined ? NO_VALUE
+              : event.payload.truncated ? 'YES · 已截断' : 'NO · 未截断'}
+          </Datum>
           <Datum label="USAGE · Token 用量"><Tokens event={event} /></Datum>
         </>}
         {event.type === 'tool_call' && <>
@@ -320,14 +408,35 @@ function EventDetails({ event, record, snapshot }: { event: TraceEvent; record: 
         {event.type === 'validation' && <>
           <Datum label="STAGE · 校验阶段">{L[event.payload.stage]}</Datum>
           <Datum label="OUTCOME · 校验结果">{L[event.payload.outcome]}</Datum>
-          {event.payload.outcome === 'rejected' && <Datum label="RETRY · 应用层重试资格">
-            {event.payload.retry_allowed ? 'RETRY ALLOWED · 允许重试' : 'NON-RETRYABLE · 不可重试'}
-          </Datum>}
+          {event.payload.outcome === 'rejected' && event.payload.failure && <>
+            <Datum label="REJECTED BY · 拒绝原因">{event.payload.failure.message}</Datum>
+            <Datum label="RETRY · 应用层重试资格">
+              {event.payload.retry_allowed ? 'RETRY ALLOWED · 允许重试' : 'NON-RETRYABLE · 不可重试'}
+            </Datum>
+          </>}
         </>}
-        {event.type === 'retry_started' &&
-          <Datum label="PREVIOUS ATTEMPT · 上一次尝试">{event.payload.previous_attempt}</Datum>}
-        {event.type === 'decision_terminated' &&
-          <Datum label="OUTCOME · 终止结果">{L[event.payload.outcome]}</Datum>}
+        {event.type === 'retry_started' && <>
+          <Datum label="PREVIOUS ATTEMPT · 上一次尝试">{event.payload.previous_attempt}</Datum>
+          <Datum label="RETRY REASON · 重试原因">{event.payload.failure.message}</Datum>
+        </>}
+        {event.type === 'decision_terminated' && <>
+          <Datum label="OUTCOME · 终止结果">{L[event.payload.outcome]}</Datum>
+          {event.payload.attempts != null &&
+            <Datum label="ATTEMPTS · 实际应用层尝试">{event.payload.attempts}</Datum>}
+          {event.payload.usage_totals &&
+            <Datum label="CUMULATIVE · 累计 Token 消耗">
+              IN {count(event.payload.usage_totals.prompt_tokens)} · OUT {count(event.payload.usage_totals.completion_tokens)}
+              {' · '}REASONING {count(event.payload.usage_totals.reasoning_tokens)}
+            </Datum>}
+        </>}
+        {event.type === 'decision_ready' && event.payload.attempts != null && <>
+          <Datum label="ATTEMPTS · 实际应用层尝试">{event.payload.attempts}</Datum>
+          {event.payload.usage_totals &&
+            <Datum label="CUMULATIVE · 累计 Token 消耗">
+              IN {count(event.payload.usage_totals.prompt_tokens)} · OUT {count(event.payload.usage_totals.completion_tokens)}
+              {' · '}REASONING {count(event.payload.usage_totals.reasoning_tokens)}
+            </Datum>}
+        </>}
         {event.type === 'execution_started' &&
           <Datum label="INTENT · 权威执行意图">{event.payload.intent === 'auto' ? 'AUTO · 自动' : 'SINGLE STEP · 单步'}</Datum>}
         {event.type === 'state_updated' && <>

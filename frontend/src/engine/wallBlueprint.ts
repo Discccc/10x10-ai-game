@@ -49,7 +49,7 @@ export const MAX_PIECE_SPAN = 4;
  *
  * Rev.4 local geometric pre-adjustment:
  * - Top-left 9-cell region (P01 + P02) re-cut so P01 forms a 6-cell irregular L-step (Human Player).
- * - Top-right 9-cell region (P04 + P10) re-cut so P04 forms a 6-cell irregular Z-step (DeepSeek LLM Agent).
+ * - Top-right 9-cell region (P04 + P10) re-cut so P04 forms a 6-cell irregular Z-step (LLM Agent).
  * - Central-left P14 preserved unchanged (Linear Q-learning); all other 24 pieces unchanged.
  */
 const GRID_LAYOUT: readonly (readonly string[])[] = [
@@ -68,7 +68,7 @@ const GRID_LAYOUT: readonly (readonly string[])[] = [
 const PIECE_STYLE_MAP: Readonly<
   Record<string, { readonly materialTier: MaterialTier; readonly reliefTier: ReliefTier }>
 > = {
-  // 6-cell monolithic mode-entry anchors (P01 Human, P04 DeepSeek LLM, P14 Linear Q-learning)
+  // 6-cell monolithic mode-entry anchors (P01 Human, P04 Universal LLM, P14 Linear Q-learning)
   P01: { materialTier: 'glass', reliefTier: 2 },
   P04: { materialTier: 'graphite', reliefTier: 1 },
   P14: { materialTier: 'glass', reliefTier: 2 },
@@ -166,7 +166,7 @@ export const MODE_ENTRY_PIECES: readonly ModeEntryPieceMapping[] = [
   {
     pieceId: 'P04',
     mode: 'llm',
-    modeLabel: 'DeepSeek LLM Agent',
+    modeLabel: 'LLM Agent',
     cellCount: 6,
     selectionSlot: 'lower-right',
   },

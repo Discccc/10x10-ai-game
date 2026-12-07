@@ -1,0 +1,2232 @@
+{
+  "model_sha256": "c341f6d0add4170cb4cf1a37982237bfad8bf710d5c60f694e9c064aa90e7813",
+  "weights": [
+    352.9619725186928,
+    13.24529748159156,
+    730.5092715265574,
+    -209.06335116560007,
+    198.5788290976838,
+    -483.67020688280815
+  ],
+  "first_max_tie_check": {
+    "v1_tied_max_count": 64,
+    "v1_first_five_tied_actions": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        2
+      ],
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        4
+      ]
+    ],
+    "v1_chosen_action": [
+      0,
+      0,
+      0
+    ],
+    "zero_weights_first_legal": [
+      0,
+      0,
+      0
+    ]
+  },
+  "trajectories": {
+    "seed_6_full": {
+      "final_board": [
+        [
+          1,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "final_score": 1200,
+      "final_available_pieces": [
+        null,
+        [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            3,
+            2
+          ]
+        ]
+      ],
+      "steps": [
+        {
+          "chosen_action": [
+            0,
+            0,
+            0
+          ],
+          "max_q_value": 353.5465528617391,
+          "step": 1,
+          "legal_count": 264,
+          "chosen_q_value": 353.5465528617391,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.05,
+            0.0,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 5
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            0
+          ],
+          "max_q_value": 342.62572102902203,
+          "step": 2,
+          "legal_count": 190,
+          "chosen_q_value": 342.62572102902203,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.06,
+            0.0,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 6
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            2
+          ],
+          "max_q_value": 340.53508751736604,
+          "step": 3,
+          "legal_count": 94,
+          "chosen_q_value": 340.53508751736604,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.07,
+            0.0,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 7
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            3
+          ],
+          "max_q_value": 339.02903434875634,
+          "step": 4,
+          "legal_count": 216,
+          "chosen_q_value": 339.02903434875634,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.0,
+            0.13,
+            0.0,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 13
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            7
+          ],
+          "max_q_value": 345.87545191415165,
+          "step": 5,
+          "legal_count": 148,
+          "chosen_q_value": 345.87545191415165,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.15,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 15
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            8
+          ],
+          "max_q_value": 341.69418489083967,
+          "step": 6,
+          "legal_count": 72,
+          "chosen_q_value": 341.69418489083967,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.17,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 0,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 17
+        },
+        {
+          "chosen_action": [
+            1,
+            1,
+            6
+          ],
+          "max_q_value": 443.3875017096931,
+          "step": 7,
+          "legal_count": 149,
+          "chosen_q_value": 443.3875017096931,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.14285714285714285,
+            0.13,
+            0.0,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 100,
+          "cleared_rows": [
+            1
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 13
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            4
+          ],
+          "max_q_value": 346.22620011997947,
+          "step": 8,
+          "legal_count": 103,
+          "chosen_q_value": 346.22620011997947,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.18,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 18
+        },
+        {
+          "chosen_action": [
+            2,
+            1,
+            2
+          ],
+          "max_q_value": 335.6561164930902,
+          "step": 9,
+          "legal_count": 49,
+          "chosen_q_value": 335.6561164930902,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.22,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 22
+        },
+        {
+          "chosen_action": [
+            1,
+            2,
+            0
+          ],
+          "max_q_value": 346.8007171504068,
+          "step": 10,
+          "legal_count": 219,
+          "chosen_q_value": 346.8007171504068,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.23,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 23
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            0
+          ],
+          "max_q_value": 344.8269997073601,
+          "step": 11,
+          "legal_count": 140,
+          "chosen_q_value": 344.8269997073601,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.25,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 25
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            3
+          ],
+          "max_q_value": 340.5288166154388,
+          "step": 12,
+          "legal_count": 75,
+          "chosen_q_value": 340.5288166154388,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.26,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 26
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            9
+          ],
+          "max_q_value": 443.96201874012047,
+          "step": 13,
+          "legal_count": 132,
+          "chosen_q_value": 443.96201874012047,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.14285714285714285,
+            0.18,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 200,
+          "cleared_rows": [
+            0
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 18
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            5
+          ],
+          "max_q_value": 355.63091547146786,
+          "step": 14,
+          "legal_count": 73,
+          "chosen_q_value": 355.63091547146786,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.23,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 200,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 23
+        },
+        {
+          "chosen_action": [
+            2,
+            3,
+            0
+          ],
+          "max_q_value": 345.2946639817971,
+          "step": 15,
+          "legal_count": 33,
+          "chosen_q_value": 345.2946639817971,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.0,
+            0.29,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 200,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 29
+        },
+        {
+          "chosen_action": [
+            1,
+            3,
+            4
+          ],
+          "max_q_value": 352.4918297530202,
+          "step": 16,
+          "legal_count": 118,
+          "chosen_q_value": 352.4918297530202,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.34,
+            0.3,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 200,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 34
+        },
+        {
+          "chosen_action": [
+            2,
+            3,
+            2
+          ],
+          "max_q_value": 361.6627129672901,
+          "step": 17,
+          "legal_count": 74,
+          "chosen_q_value": 361.6627129672901,
+          "chosen_features": [
+            1.0,
+            0.5,
+            0.0,
+            0.37,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 200,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 37
+        },
+        {
+          "chosen_action": [
+            0,
+            3,
+            9
+          ],
+          "max_q_value": 355.3908124323221,
+          "step": 18,
+          "legal_count": 32,
+          "chosen_q_value": 355.3908124323221,
+          "chosen_features": [
+            1.0,
+            0.5,
+            0.0,
+            0.4,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 200,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 40
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            2
+          ],
+          "max_q_value": 454.4089153964732,
+          "step": 19,
+          "legal_count": 118,
+          "chosen_q_value": 454.4089153964732,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.14285714285714285,
+            0.32,
+            0.3,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 300,
+          "cleared_rows": [
+            1
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 32
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            0
+          ],
+          "max_q_value": 346.103013149443,
+          "step": 20,
+          "legal_count": 89,
+          "chosen_q_value": 346.103013149443,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.36,
+            0.3,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 300,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 36
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            3
+          ],
+          "max_q_value": 337.50664696560045,
+          "step": 21,
+          "legal_count": 50,
+          "chosen_q_value": 337.50664696560045,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.38,
+            0.3,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 300,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 38
+        },
+        {
+          "chosen_action": [
+            2,
+            4,
+            7
+          ],
+          "max_q_value": 438.9661316472354,
+          "step": 22,
+          "legal_count": 116,
+          "chosen_q_value": 438.9661316472354,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.14285714285714285,
+            0.32,
+            0.2,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 400,
+          "cleared_rows": [
+            4
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 32
+        },
+        {
+          "chosen_action": [
+            0,
+            3,
+            0
+          ],
+          "max_q_value": 431.3013016015751,
+          "step": 23,
+          "legal_count": 92,
+          "chosen_q_value": 431.3013016015751,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.14285714285714285,
+            0.23,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 500,
+          "cleared_rows": [
+            3
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 23
+        },
+        {
+          "chosen_action": [
+            1,
+            4,
+            2
+          ],
+          "max_q_value": 345.2946639817971,
+          "step": 24,
+          "legal_count": 31,
+          "chosen_q_value": 345.2946639817971,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.0,
+            0.29,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 500,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 29
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            4
+          ],
+          "max_q_value": 332.7508629118611,
+          "step": 25,
+          "legal_count": 36,
+          "chosen_q_value": 332.7508629118611,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.0,
+            0.35,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 500,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 35
+        },
+        {
+          "chosen_action": [
+            1,
+            6,
+            5
+          ],
+          "max_q_value": 425.61398140965343,
+          "step": 26,
+          "legal_count": 26,
+          "chosen_q_value": 425.61398140965343,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.14285714285714285,
+            0.31,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 600,
+          "cleared_rows": [],
+          "cleared_cols": [
+            5
+          ],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 31
+        },
+        {
+          "chosen_action": [
+            2,
+            2,
+            6
+          ],
+          "max_q_value": 308.59479691017145,
+          "step": 27,
+          "legal_count": 14,
+          "chosen_q_value": 308.59479691017145,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.36,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 600,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 36
+        },
+        {
+          "chosen_action": [
+            0,
+            2,
+            5
+          ],
+          "max_q_value": 403.0808846451828,
+          "step": 28,
+          "legal_count": 141,
+          "chosen_q_value": 403.0808846451828,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.14285714285714285,
+            0.27,
+            0.0,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 700,
+          "cleared_rows": [
+            2
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 27
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            7
+          ],
+          "max_q_value": 316.95733095679543,
+          "step": 29,
+          "legal_count": 92,
+          "chosen_q_value": 316.95733095679543,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.32,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 700,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 32
+        },
+        {
+          "chosen_action": [
+            2,
+            5,
+            0
+          ],
+          "max_q_value": 325.8943820338468,
+          "step": 30,
+          "legal_count": 68,
+          "chosen_q_value": 325.8943820338468,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.33,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 700,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 33
+        },
+        {
+          "chosen_action": [
+            1,
+            5,
+            5
+          ],
+          "max_q_value": 429.561416295747,
+          "step": 31,
+          "legal_count": 135,
+          "chosen_q_value": 429.561416295747,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.14285714285714285,
+            0.27,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 800,
+          "cleared_rows": [
+            5
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 27
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            3
+          ],
+          "max_q_value": 336.4644656607361,
+          "step": 32,
+          "legal_count": 127,
+          "chosen_q_value": 336.4644656607361,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.29,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 800,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 29
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            0
+          ],
+          "max_q_value": 332.16628256881484,
+          "step": 33,
+          "legal_count": 71,
+          "chosen_q_value": 332.16628256881484,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.0,
+            0.3,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 800,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 30
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            5
+          ],
+          "max_q_value": 435.48256862488716,
+          "step": 34,
+          "legal_count": 147,
+          "chosen_q_value": 435.48256862488716,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.14285714285714285,
+            0.21,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 900,
+          "cleared_rows": [
+            0
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 21
+        },
+        {
+          "chosen_action": [
+            1,
+            2,
+            0
+          ],
+          "max_q_value": 329.50113202673145,
+          "step": 35,
+          "legal_count": 86,
+          "chosen_q_value": 329.50113202673145,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.26,
+            0.1,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 900,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 26
+        },
+        {
+          "chosen_action": [
+            2,
+            3,
+            8
+          ],
+          "max_q_value": 338.5550991723921,
+          "step": 36,
+          "legal_count": 55,
+          "chosen_q_value": 338.5550991723921,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.28,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 900,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 28
+        },
+        {
+          "chosen_action": [
+            0,
+            4,
+            3
+          ],
+          "max_q_value": 334.72458035490786,
+          "step": 37,
+          "legal_count": 74,
+          "chosen_q_value": 334.72458035490786,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.33,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 900,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 33
+        },
+        {
+          "chosen_action": [
+            1,
+            1,
+            4
+          ],
+          "max_q_value": 324.1544967280186,
+          "step": 38,
+          "legal_count": 49,
+          "chosen_q_value": 324.1544967280186,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.37,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 900,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 37
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            9
+          ],
+          "max_q_value": 421.0819661805137,
+          "step": 39,
+          "legal_count": 25,
+          "chosen_q_value": 421.0819661805137,
+          "chosen_features": [
+            1.0,
+            0.5,
+            0.14285714285714285,
+            0.3,
+            0.1,
+            0.0
+          ],
+          "score_gained": 100,
+          "score_after": 1000,
+          "cleared_rows": [
+            1
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 30
+        },
+        {
+          "chosen_action": [
+            0,
+            4,
+            0
+          ],
+          "max_q_value": 330.4263972629866,
+          "step": 40,
+          "legal_count": 89,
+          "chosen_q_value": 330.4263972629866,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.34,
+            0.2,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 34
+        },
+        {
+          "chosen_action": [
+            2,
+            4,
+            7
+          ],
+          "max_q_value": 341.921746126131,
+          "step": 41,
+          "legal_count": 55,
+          "chosen_q_value": 341.921746126131,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.38,
+            0.3,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 38
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            0
+          ],
+          "max_q_value": 333.55921207950695,
+          "step": 42,
+          "legal_count": 28,
+          "chosen_q_value": 333.55921207950695,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.42,
+            0.3,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 42
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            2
+          ],
+          "max_q_value": 345.2883930798698,
+          "step": 43,
+          "legal_count": 28,
+          "chosen_q_value": 345.2883930798698,
+          "chosen_features": [
+            1.0,
+            1.0,
+            0.0,
+            0.48,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 48
+        },
+        {
+          "chosen_action": [
+            0,
+            6,
+            1
+          ],
+          "max_q_value": 332.6276759413246,
+          "step": 44,
+          "legal_count": 21,
+          "chosen_q_value": 332.6276759413246,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.53,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 53
+        },
+        {
+          "chosen_action": [
+            2,
+            6,
+            7
+          ],
+          "max_q_value": 322.1745083830446,
+          "step": 45,
+          "legal_count": 5,
+          "chosen_q_value": 322.1745083830446,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.58,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 58
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            6
+          ],
+          "max_q_value": 311.3705926189368,
+          "step": 46,
+          "legal_count": 19,
+          "chosen_q_value": 311.3705926189368,
+          "chosen_features": [
+            1.0,
+            0.3333333333333333,
+            0.0,
+            0.6,
+            0.4,
+            0.0
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 60
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            7
+          ],
+          "max_q_value": 278.9140199543309,
+          "step": 47,
+          "legal_count": 3,
+          "chosen_q_value": 278.9140199543309,
+          "chosen_features": [
+            1.0,
+            0.6666666666666666,
+            0.0,
+            0.64,
+            0.5,
+            0.1
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 64
+        },
+        {
+          "chosen_action": [
+            1,
+            7,
+            2
+          ],
+          "max_q_value": 173.93436059975454,
+          "step": 48,
+          "legal_count": 1,
+          "chosen_q_value": 173.93436059975454,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.69,
+            0.5,
+            0.3
+          ],
+          "score_gained": 0,
+          "score_after": 1000,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 69
+        },
+        {
+          "chosen_action": [
+            2,
+            2,
+            0
+          ],
+          "max_q_value": 316.7874690230467,
+          "step": 49,
+          "legal_count": 35,
+          "chosen_q_value": 316.7874690230467,
+          "chosen_features": [
+            1.0,
+            0.16666666666666666,
+            0.14285714285714285,
+            0.6,
+            0.4,
+            0.2
+          ],
+          "score_gained": 100,
+          "score_after": 1100,
+          "cleared_rows": [
+            2
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 60
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            4
+          ],
+          "max_q_value": 210.57220028767242,
+          "step": 50,
+          "legal_count": 6,
+          "chosen_q_value": 210.57220028767242,
+          "chosen_features": [
+            1.0,
+            0.5,
+            0.0,
+            0.63,
+            0.4,
+            0.2
+          ],
+          "score_gained": 0,
+          "score_after": 1100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": false,
+          "occupied_after": 63
+        },
+        {
+          "chosen_action": [
+            1,
+            6,
+            0
+          ],
+          "max_q_value": 176.02499411141054,
+          "step": 51,
+          "legal_count": 2,
+          "chosen_q_value": 176.02499411141054,
+          "chosen_features": [
+            1.0,
+            0.8333333333333334,
+            0.0,
+            0.68,
+            0.5,
+            0.3
+          ],
+          "score_gained": 0,
+          "score_after": 1100,
+          "cleared_rows": [],
+          "cleared_cols": [],
+          "batch_refreshed": true,
+          "game_over": false,
+          "occupied_after": 68
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            8
+          ],
+          "max_q_value": 319.1119346719212,
+          "step": 52,
+          "legal_count": 2,
+          "chosen_q_value": 319.1119346719212,
+          "chosen_features": [
+            1.0,
+            0.5,
+            0.14285714285714285,
+            0.61,
+            0.4,
+            0.2
+          ],
+          "score_gained": 100,
+          "score_after": 1200,
+          "cleared_rows": [
+            1
+          ],
+          "cleared_cols": [],
+          "batch_refreshed": false,
+          "game_over": true,
+          "occupied_after": 61
+        }
+      ]
+    },
+    "seed_0_first_10": {
+      "final_board": [
+        [
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "final_score": 200,
+      "steps": [
+        {
+          "chosen_action": [
+            1,
+            0,
+            0
+          ],
+          "max_q_value": 353.5465528617391
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            3
+          ],
+          "max_q_value": 342.97646923484984
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            5
+          ],
+          "max_q_value": 334.61393518822587
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            7
+          ],
+          "max_q_value": 451.63311968770785
+        },
+        {
+          "chosen_action": [
+            1,
+            1,
+            5
+          ],
+          "max_q_value": 336.82148476849113
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            0
+          ],
+          "max_q_value": 326.13448507299256
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            4
+          ],
+          "max_q_value": 339.72046744779294
+        },
+        {
+          "chosen_action": [
+            1,
+            2,
+            1
+          ],
+          "max_q_value": 333.79931511865266
+        },
+        {
+          "chosen_action": [
+            0,
+            2,
+            4
+          ],
+          "max_q_value": 340.5288166154388
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            8
+          ],
+          "max_q_value": 444.195850877339
+        }
+      ]
+    },
+    "seed_42_first_10": {
+      "final_board": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "final_score": 0,
+      "steps": [
+        {
+          "chosen_action": [
+            0,
+            0,
+            0
+          ],
+          "max_q_value": 353.6634689303483
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            3
+          ],
+          "max_q_value": 341.11966786041233
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            5
+          ],
+          "max_q_value": 328.1082025160393
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            6
+          ],
+          "max_q_value": 344.1355666083235
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            0
+          ],
+          "max_q_value": 333.3316508442157
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            3
+          ],
+          "max_q_value": 348.89135066206285
+        },
+        {
+          "chosen_action": [
+            2,
+            2,
+            6
+          ],
+          "max_q_value": 347.3852974934531
+        },
+        {
+          "chosen_action": [
+            1,
+            2,
+            0
+          ],
+          "max_q_value": 354.5824632646762
+        },
+        {
+          "chosen_action": [
+            0,
+            1,
+            6
+          ],
+          "max_q_value": 363.6364304103368
+        },
+        {
+          "chosen_action": [
+            1,
+            4,
+            2
+          ],
+          "max_q_value": 359.68899552424335
+        }
+      ]
+    },
+    "seed_123_first_10": {
+      "final_board": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "final_score": 100,
+      "steps": [
+        {
+          "chosen_action": [
+            1,
+            0,
+            0
+          ],
+          "max_q_value": 353.3127207245206
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            2
+          ],
+          "max_q_value": 347.04082018955256
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            0
+          ],
+          "max_q_value": 340.53508751736604
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            3
+          ],
+          "max_q_value": 338.79520221153786
+        },
+        {
+          "chosen_action": [
+            2,
+            1,
+            6
+          ],
+          "max_q_value": 350.1736350060729
+        },
+        {
+          "chosen_action": [
+            1,
+            1,
+            8
+          ],
+          "max_q_value": 449.1917379702241
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            3
+          ],
+          "max_q_value": 340.88583572319385
+        },
+        {
+          "chosen_action": [
+            0,
+            0,
+            5
+          ],
+          "max_q_value": 332.28946953935133
+        },
+        {
+          "chosen_action": [
+            1,
+            0,
+            7
+          ],
+          "max_q_value": 347.84916935719843
+        },
+        {
+          "chosen_action": [
+            2,
+            0,
+            8
+          ],
+          "max_q_value": 345.9923679827609
+        }
+      ]
+    }
+  }
+}

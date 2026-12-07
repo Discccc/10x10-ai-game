@@ -1,4 +1,5 @@
 import type { TerminalExitAction, TerminalUiSnapshot } from '../engine/terminalState';
+import { formatProviderDisplayName, formatReasoningOptionLabel } from '../engine/llmStudio';
 import type { FormalGameMode } from '../engine/wallBlueprint';
 
 interface TerminalResultPanelProps {
@@ -9,17 +10,28 @@ interface TerminalResultPanelProps {
 const MODE_DISPLAY_LABELS: Readonly<Record<FormalGameMode, string>> = {
   human: 'HUMAN PLAYER',
   q_learning: 'LINEAR Q-LEARNING',
-  llm: 'DEEPSEEK LLM AGENT',
+  llm: 'LLM AGENT',
 };
 
-const EXIT_ITEMS: readonly {
+const HUMAN_EXIT_ITEMS: readonly {
   readonly action: TerminalExitAction;
-  readonly index: '01' | '02' | '03';
+  readonly index: string;
   readonly label: string;
 }[] = Object.freeze([
   { action: 'play_again', index: '01', label: 'PLAY AGAIN' },
   { action: 'change_mode', index: '02', label: 'CHANGE MODE' },
   { action: 'return_to_origin', index: '03', label: 'RETURN TO ORIGIN' },
+]);
+
+const AI_EXIT_ITEMS: readonly {
+  readonly action: TerminalExitAction;
+  readonly index: string;
+  readonly label: string;
+}[] = Object.freeze([
+  { action: 'play_again', index: '01', label: 'PLAY AGAIN' },
+  { action: 'change_model', index: '02', label: 'CHANGE MODEL' },
+  { action: 'change_mode', index: '03', label: 'CHANGE MODE' },
+  { action: 'return_to_origin', index: '04', label: 'RETURN TO ORIGIN' },
 ]);
 
 /**
@@ -50,6 +62,7 @@ export function TerminalResultPanel({
   const formattedMoves = String(snap.successfulSteps);
   const formattedLines = String(snap.clearedLines);
   const formattedOccupancy = `${snap.finalOccupancyPct}%`;
+  const exitItems = snap.mode === 'human' ? HUMAN_EXIT_ITEMS : AI_EXIT_ITEMS;
 
   const panelClasses = [
     'terminal-result-panel',
@@ -78,6 +91,28 @@ export function TerminalResultPanel({
           <h2 className="terminal-result-panel__mode" data-terminal-field="mode">
             {MODE_DISPLAY_LABELS[snap.mode]}
           </h2>
+          {snap.mode === 'llm' && snap.llm ? (
+            <div className="terminal-result-panel__binding" data-terminal-field="llm_binding">
+              <span className="terminal-binding__meta" data-terminal-field="llm_provider">
+                {formatProviderDisplayName(snap.llm.provider_id)} ·{' '}
+                {snap.llm.endpoint_kind === 'custom' ? 'CUSTOM ENDPOINT' : 'OFFICIAL'} ·{' '}
+                {formatReasoningOptionLabel(snap.llm.reasoning_effort)}
+              </span>
+              <span
+                className="terminal-binding__model"
+                data-terminal-field="llm_model"
+                title={snap.llm.model_id}
+              >
+                {snap.llm.model_id}
+              </span>
+            </div>
+          ) : snap.mode === 'q_learning' && snap.model ? (
+            <div className="terminal-result-panel__binding" data-terminal-field="q_binding">
+              <span className="terminal-binding__meta">
+                {snap.model.model_id.toUpperCase()} · {snap.model.display_name}
+              </span>
+            </div>
+          ) : null}
         </header>
 
         <div className="terminal-result-panel__rule" aria-hidden="true" />
@@ -117,7 +152,7 @@ export function TerminalResultPanel({
         <div className="terminal-result-panel__rule" aria-hidden="true" />
 
         <nav className="terminal-result-panel__exits" aria-label="结算出口操作">
-          {EXIT_ITEMS.map((item) => {
+          {exitItems.map((item) => {
             const isActive = terminal.activeExitAction === item.action;
             const disabled = !terminal.interactive || terminal.exitPending;
             return (

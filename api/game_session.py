@@ -11,6 +11,8 @@ import uuid
 from game.schemas import GameStateSnapshot
 from agents.llm.llm_controller import LLMController
 from agents.llm.llm_client import LLMClient
+from agents.llm.providers import BaseLLMProvider
+from api.llm_models import LLMBinding
 from typing import Literal
 @dataclass(frozen=True)
 class QModelBinding:
@@ -34,6 +36,7 @@ class GameSession:
                                  ]="ready"
 
     model: QModelIdentity | None = None
+    llm_identity: LLMBinding | None = None
     _model_binding: QModelBinding | None = field(default=None, repr=False, compare=False)
     _model_binding_invalid: bool = field(default=False, init=False, repr=False, compare=False)
     lifecycle_id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -92,9 +95,14 @@ def create_game_session(
     *,
     model_id: str | None = None,
     model_registry: QModelRegistry | None = None,
+    llm_provider: BaseLLMProvider | None = None,
 ):
     model_identity: QModelIdentity | None = None
     model_binding = None
+    llm_identity = None
+
+    if mode != "llm" and llm_provider is not None:
+        raise ValueError("llm_provider 仅适用于 llm 模式")
 
     if mode != "q_learning" and model_id is not None:
         raise ValueError("model_id 仅适用于 q_learning 模式")
@@ -125,8 +133,10 @@ def create_game_session(
 
 
     elif mode=="llm":
-        llmclient=LLMClient()
-        llmcontroller=LLMController(llmclient)
+        llmclient = LLMClient() if llm_provider is None else llm_provider
+        if isinstance(llmclient, BaseLLMProvider):
+            llm_identity = LLMBinding.from_config(llmclient.config)
+        llmcontroller = LLMController(llmclient)
 
         llmcontroller.new_game(seed=seed)
         runner=llmcontroller
@@ -142,6 +152,7 @@ def create_game_session(
         mode=mode,
         runner=runner,
         model=model_identity,
+        llm_identity=llm_identity,
         _model_binding=model_binding,
     )
     return session

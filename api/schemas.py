@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, BeforeValidator, model_validator
 
 from game.schemas import GameStateSnapshot, StepResult
+from api.llm_models import LLMBinding, LLMSessionConfig
 
 GameModel = Literal["human", "q_learning", "llm"]
 QModelId = Literal["v1-1000", "v1-5000", "v1-10000", "v2-1000", "v2-5000", "v2-10000"]
@@ -67,6 +68,7 @@ class CreateGameRequest(BaseModel):
     mode: GameModel
     seed: int | None = None
     model_id: StrictModelIdInput | None = None
+    llm: LLMSessionConfig | None = None
 
     @model_validator(mode="after")
     def validate_model_selection(self):
@@ -143,6 +145,7 @@ class CreateGameResponse(BaseModel):
     mode: GameModel
     status: Literal["ready", "running", "finished", "failed"]
     model: QModelIdentity | None = None
+    llm: LLMBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     state: GameStateSnapshot
     lifecycle_id: Identity
     state_version: Version
@@ -224,6 +227,7 @@ class QAnalysis(BaseModel):
     state_version: Version
     successful_steps: Version
     model: QModelIdentity | None = None
+    llm: LLMBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     state: GameStateSnapshot
     occupied_cells: Annotated[int, Field(ge=0, le=100)]
     occupancy_ratio: Annotated[FiniteNumber, Field(ge=0, le=1)]
@@ -256,21 +260,32 @@ class TraceMessage(BaseModel):
 
 
 class TraceModelRequest(BaseModel):
+    provider_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_effort: str | None = Field(default=None, exclude_if=lambda value: value is None)
     model: str | None
     tool_names: list[str]
     messages: list[TraceMessage]
+    max_output_tokens: Version | None = Field(default=None, exclude_if=lambda value: value is None)
+    applied_reasoning: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TraceUsage(BaseModel):
     prompt_tokens: Version | None
     completion_tokens: Version | None
     total_tokens: Version | None
+    reasoning_tokens: Version | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TraceModelResponse(BaseModel):
+    provider_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     model: str | None
     finish_reason: str | None
     usage: TraceUsage | None
+    # True when the vendor stopped at the output ceiling instead of finishing.
+    truncated: bool = False
+    # How many tool calls the model actually returned. The decision layer
+    # requires exactly one, so 0 or >1 explains a rejected response.
+    tool_call_count: Version | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TraceFailure(BaseModel):
@@ -300,10 +315,14 @@ class TraceRetry(TraceFailure):
 
 class TraceReady(BaseModel):
     action: RecordedAction
+    attempts: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
+    usage_totals: TraceUsage | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TraceTermination(TraceFailure):
     outcome: Literal["failed", "timed_out", "cancelled"]
+    attempts: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
+    usage_totals: TraceUsage | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TraceExecution(TraceReady):

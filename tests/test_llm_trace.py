@@ -144,7 +144,8 @@ def test_T02_T09_T11_metadata_and_concurrent_commit_replay(client, mock_llm):
     assert all(e["payload"]["outcome"] == "accepted" for e in find(ready, "validation"))
     assert all(e["attempt_index"] == 1 for e in ready["events"][:-1])
     assert find(ready, "model_response")[0]["payload"] == {
-        "model": "deepseek-chat", "finish_reason": "tool_calls",
+        "model": "deepseek-chat", "finish_reason": "tool_calls", "truncated": False,
+        "tool_call_count": 1,
         "usage": {"prompt_tokens": 97, "completion_tokens": 13, "total_tokens": 110},
     }
     request = find(ready, "model_request_started")[0]["payload"]
@@ -269,8 +270,10 @@ def test_T05_tool_selection_and_argument_rejections(client, mock_llm, kind, stag
     validations = find(trace, "validation")
     assert [e["payload"]["stage"] for e in validations] == stages[:stages.index(stage) + 1]
     rejected = validations[-1]["payload"]
-    expected_code = {"tool_selection": "invalid_tool_selection", "json_parse": "invalid_tool_json",
-                     "argument_schema": "invalid_tool_arguments"}[stage]
+    expected_code = {"no_tool_finish": "no_tool_call", "two_calls": "invalid_tool_count",
+                     "wrong_name": "invalid_tool_name"}.get(kind) or {
+        "tool_selection": "invalid_tool_selection", "json_parse": "invalid_tool_json",
+        "argument_schema": "invalid_tool_arguments"}[stage]
     assert rejected["outcome"] == "rejected" and not rejected["retry_allowed"]
     assert rejected["failure"]["code"] == expected_code and rejected["action"] is None
     assert "retry_started" not in kinds(trace) and mock_llm[0].chat.call_count == 1
@@ -663,7 +666,8 @@ def test_T21_public_buffer_keeps_only_safe_values(client, mock_llm, monkeypatch)
     assert request["model"] is None
     assert all(m["representation"] == "redacted" and m["text"] is None for m in request["messages"])
     assert find(trace, "model_response")[0]["payload"] == {
-        "model": None, "finish_reason": "tool_calls",
+        "model": None, "finish_reason": "tool_calls", "truncated": False,
+        "tool_call_count": 1,
         "usage": {"prompt_tokens": None, "completion_tokens": None, "total_tokens": 7},
     }
     tool = find(trace, "tool_call")[0]["payload"]
@@ -954,7 +958,9 @@ def test_T26_measured_trace_load_under_production_bounds(client, mock_llm, case)
 
 def test_T27_openapi_discriminated_event_types_and_exact_path_methods(client):
     schema = client.get("/openapi.json").json()
-    assert {p: set(m) for p, m in schema["paths"].items()} == {**OLD_PATHS, TRACE_PATH: {"get"}}
+    assert {p: set(m) for p, m in schema["paths"].items()} == {
+        **OLD_PATHS, TRACE_PATH: {"get"}, "/api/models/llm": {"get"}, "/api/models/llm/validate": {"post"},
+    }
     operation = schema["paths"][TRACE_PATH]["get"]
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/TracePage",

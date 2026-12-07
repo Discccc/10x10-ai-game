@@ -81,7 +81,9 @@ class DecisionWorkers:
                 raise rt.RuntimeRejected("capacity_exceeded")
             admitted = monotonic()
             deadline = admitted + limit.decision_timeout
-            decision, compute = rt._reserve(session, "queued", admitted_at=admitted, trace_deadline=deadline)
+            decision, compute = rt._reserve(
+                session, "queued", admitted_at=admitted, trace_deadline=deadline, clock=monotonic,
+            )
             if compute is None:
                 return decision
             job = _Job(session, decision, compute, admitted + limit.queue_timeout, deadline)
@@ -145,11 +147,13 @@ class DecisionWorkers:
                     continue
                 first = min(active, key=self._deadline)
                 remaining = self._deadline(first) - monotonic()
-                if remaining > 0:
-                    self._condition.wait(remaining)
-                else:
+                if remaining <= 0:
                     with first.session.lock:
                         self._expire(first)
+                # The monitor must not pin job snapshots while the pool is idle.
+                del active, first
+                if remaining > 0:
+                    self._condition.wait(remaining)
 
     def _work(self, mode):
         queue = self._queues[mode]
@@ -162,10 +166,12 @@ class DecisionWorkers:
                 s = job.session
                 with s.lock:
                     if self._expire(job):
+                        del job, s
                         continue
                     if (s.current_decision is not job.decision or s.lifecycle_id != job.decision.lifecycle_id
                             or s.state_version != job.decision.state_version or s.closed):
                         self._remove(job)
+                        del job, s
                         continue
                     queue.popleft()
                     job.started = monotonic()

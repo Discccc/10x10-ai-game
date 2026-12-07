@@ -3,6 +3,7 @@ import {
   type BackendCreateGameResponse,
   type BackendPieceShape,
   type BackendRunState,
+  type LlmBinding,
   type QModelIdentity,
 } from './gameApiClient';
 import type { FormalGameMode } from './wallBlueprint';
@@ -29,7 +30,7 @@ export type TerminalLifecyclePhase =
   | 'RESULT_IDLE'
   | 'RESULT_EXIT_TRANSITION';
 
-export type TerminalExitAction = 'play_again' | 'change_mode' | 'return_to_origin';
+export type TerminalExitAction = 'play_again' | 'change_model' | 'change_mode' | 'return_to_origin';
 
 export interface FrozenBoardCellCoord {
   readonly row: number;
@@ -48,6 +49,8 @@ export interface FrozenTerminalSnapshot {
   readonly mode: FormalGameMode;
   /** Frozen authoritative Q-learning model identity for Play Again inheritance (null for Human/LLM). */
   readonly model: QModelIdentity | null;
+  /** Frozen authoritative LLM provider/model binding metadata (null for Human/Q-learning or legacy env DeepSeek). */
+  readonly llm: LlmBinding | null;
   readonly stateVersion: number;
   readonly successfulSteps: number;
   readonly score: number;
@@ -195,6 +198,7 @@ export function freezeAuthoritativeTerminalSnapshot(
   const terminalKey = buildTerminalKey(session.game_id, session.lifecycle_id, session.state_version);
 
   const frozenModel = session.model ? Object.freeze({ ...session.model }) : null;
+  const frozenLlm = session.llm ? Object.freeze({ ...session.llm }) : null;
 
   return Object.freeze({
     terminalKey,
@@ -202,6 +206,7 @@ export function freezeAuthoritativeTerminalSnapshot(
     lifecycleId: session.lifecycle_id,
     mode: session.mode,
     model: frozenModel,
+    llm: frozenLlm,
     stateVersion: session.state_version,
     successfulSteps,
     score,

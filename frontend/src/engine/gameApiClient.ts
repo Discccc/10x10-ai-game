@@ -106,11 +106,71 @@ export interface BackendGameStateSnapshot {
   readonly game_over: boolean;
 }
 
+export type LlmEndpointKind = 'official' | 'custom';
+export type LlmValidationCheck = 'static' | 'connection' | 'tools';
+export type LlmProbeStatus = 'not_checked' | 'verified';
+export type LlmReasoningCheckStatus = 'not_checked' | 'accepted';
+
+export interface LlmModelCapabilities {
+  readonly tool_calling: boolean | null;
+  readonly reasoning_options: readonly string[];
+}
+
+export interface LlmCatalogModelItem {
+  readonly model_id: string;
+  readonly capabilities: LlmModelCapabilities;
+}
+
+export interface LlmProviderCatalogItem {
+  readonly provider_id: string;
+  readonly display_name: string;
+  readonly protocol: string;
+  readonly default_base_url: string | null;
+  readonly models: readonly LlmCatalogModelItem[];
+}
+
+export interface LlmCatalogResponse {
+  readonly providers: readonly LlmProviderCatalogItem[];
+}
+
+export interface LlmBinding {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly endpoint_kind: LlmEndpointKind;
+  readonly reasoning_effort: string | null;
+}
+
+export interface LlmSelectionInput {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly base_url?: string | null;
+  readonly allow_custom_endpoint?: boolean;
+  readonly reasoning_effort?: string | null;
+}
+
+export interface LlmSessionConfigInput extends LlmSelectionInput {
+  readonly api_key: string;
+}
+
+export interface LlmValidationRequest extends LlmSelectionInput {
+  readonly api_key?: string | null;
+  readonly check: LlmValidationCheck;
+  readonly allow_billable?: boolean;
+}
+
+export interface LlmValidationResult extends LlmBinding {
+  readonly capabilities: LlmModelCapabilities;
+  readonly connection: LlmProbeStatus;
+  readonly tools: LlmProbeStatus;
+  readonly reasoning_check: LlmReasoningCheckStatus;
+}
+
 export interface BackendCreateGameResponse {
   readonly game_id: string;
   readonly mode: FormalGameMode;
   readonly status: string;
   readonly model?: QModelIdentity | null;
+  readonly llm?: LlmBinding | null;
   readonly state: BackendGameStateSnapshot;
   readonly lifecycle_id: string;
   readonly state_version: number;
@@ -192,6 +252,14 @@ export type CreateGameApiResult =
 
 export type QModelCatalogApiResult =
   | { readonly ok: true; readonly catalog: QModelCatalogResponse; readonly rttMs: number }
+  | GameApiFailure;
+
+export type LlmCatalogApiResult =
+  | { readonly ok: true; readonly catalog: LlmCatalogResponse; readonly rttMs: number }
+  | GameApiFailure;
+
+export type LlmValidationApiResult =
+  | { readonly ok: true; readonly result: LlmValidationResult; readonly rttMs: number }
   | GameApiFailure;
 
 export type QAnalysisApiResult =
@@ -387,6 +455,102 @@ function validateModelCatalog(raw: unknown): QModelCatalogResponse | null {
   };
 }
 
+const LLM_PROVIDER_ID_RE = /^[a-z0-9_-]{1,32}$/;
+const LLM_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$/;
+const LLM_REASONING_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+function validateLlmCapabilities(raw: unknown): LlmModelCapabilities | null {
+  if (!isRecord(raw)) return null;
+  const tc = raw.tool_calling;
+  if (tc !== null && typeof tc !== 'boolean') return null;
+  if (!Array.isArray(raw.reasoning_options)) return null;
+  const options: string[] = [];
+  const seen = new Set<string>();
+  for (const opt of raw.reasoning_options) {
+    if (typeof opt !== 'string' || !LLM_REASONING_RE.test(opt) || seen.has(opt)) return null;
+    seen.add(opt);
+    options.push(opt);
+  }
+  return { tool_calling: tc, reasoning_options: options };
+}
+
+export function validateLlmBinding(raw: unknown): LlmBinding | null {
+  if (!isRecord(raw) ||
+      typeof raw.provider_id !== 'string' || !LLM_PROVIDER_ID_RE.test(raw.provider_id) ||
+      typeof raw.model_id !== 'string' || !LLM_MODEL_ID_RE.test(raw.model_id) ||
+      (raw.endpoint_kind !== 'official' && raw.endpoint_kind !== 'custom')) {
+    return null;
+  }
+  const effort = raw.reasoning_effort;
+  if (effort !== null && (typeof effort !== 'string' || !LLM_REASONING_RE.test(effort))) {
+    return null;
+  }
+  return {
+    provider_id: raw.provider_id,
+    model_id: raw.model_id,
+    endpoint_kind: raw.endpoint_kind,
+    reasoning_effort: effort,
+  };
+}
+
+export function validateLlmCatalog(raw: unknown): LlmCatalogResponse | null {
+  if (!isRecord(raw) || !Array.isArray(raw.providers)) return null;
+  const providers: LlmProviderCatalogItem[] = [];
+  const seenProviders = new Set<string>();
+  for (const item of raw.providers) {
+    if (!isRecord(item) ||
+        typeof item.provider_id !== 'string' || !LLM_PROVIDER_ID_RE.test(item.provider_id) ||
+        seenProviders.has(item.provider_id) ||
+        typeof item.display_name !== 'string' || !item.display_name.trim() ||
+        typeof item.protocol !== 'string' || !item.protocol.trim() ||
+        (item.default_base_url !== null && (typeof item.default_base_url !== 'string' || !item.default_base_url.startsWith('https://'))) ||
+        !Array.isArray(item.models)) {
+      return null;
+    }
+    seenProviders.add(item.provider_id);
+    const models: LlmCatalogModelItem[] = [];
+    const seenModels = new Set<string>();
+    for (const modelRaw of item.models) {
+      if (!isRecord(modelRaw) ||
+          typeof modelRaw.model_id !== 'string' || !LLM_MODEL_ID_RE.test(modelRaw.model_id) ||
+          seenModels.has(modelRaw.model_id)) {
+        return null;
+      }
+      const caps = validateLlmCapabilities(modelRaw.capabilities);
+      if (!caps) return null;
+      seenModels.add(modelRaw.model_id);
+      models.push({ model_id: modelRaw.model_id, capabilities: caps });
+    }
+    providers.push({
+      provider_id: item.provider_id,
+      display_name: item.display_name,
+      protocol: item.protocol,
+      default_base_url: item.default_base_url,
+      models,
+    });
+  }
+  return { providers };
+}
+
+export function validateLlmValidationResult(raw: unknown): LlmValidationResult | null {
+  const binding = validateLlmBinding(raw);
+  if (!binding || !isRecord(raw)) return null;
+  const capabilities = validateLlmCapabilities(raw.capabilities);
+  if (!capabilities) return null;
+  if ((raw.connection !== 'not_checked' && raw.connection !== 'verified') ||
+      (raw.tools !== 'not_checked' && raw.tools !== 'verified') ||
+      (raw.reasoning_check !== 'not_checked' && raw.reasoning_check !== 'accepted')) {
+    return null;
+  }
+  return {
+    ...binding,
+    capabilities,
+    connection: raw.connection,
+    tools: raw.tools,
+    reasoning_check: raw.reasoning_check,
+  };
+}
+
 function validateSession(
   raw: unknown,
   mode: FormalGameMode,
@@ -403,6 +567,12 @@ function validateSession(
     if (!parsedModel) return null;
     model = parsedModel;
   }
+  let llm: LlmBinding | null = null;
+  if ('llm' in raw && raw.llm !== undefined && raw.llm !== null) {
+    const parsedLlm = validateLlmBinding(raw.llm);
+    if (!parsedLlm) return null;
+    llm = parsedLlm;
+  }
   const state = validateSnapshot(raw.state);
   const ids = { game_id: raw.game_id, lifecycle_id: raw.lifecycle_id };
   const decision = validateDecision(raw.decision, ids);
@@ -412,7 +582,7 @@ function validateSession(
       (raw.last_failure !== null && !failure) || (raw.last_commit !== null && !commit) ||
       (decision && decision.state_version > raw.state_version) ||
       (commit && commit.state_version > raw.state_version)) return null;
-  return { ...ids, mode, status: String(raw.status), model, state, run_state: raw.run_state,
+  return { ...ids, mode, status: String(raw.status), model, llm, state, run_state: raw.run_state,
     state_version: raw.state_version, successful_steps: raw.successful_steps,
     control_revision: raw.control_revision, decision, last_failure: failure, last_commit: commit };
 }
@@ -507,6 +677,105 @@ interface RequestOptions {
   readonly timeoutMs?: number;
 }
 
+export const SAFE_BACKEND_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  invalid_request: '请求参数格式无效，请检查填写内容。',
+  invalid_provider_config: '模型连接配置或 API Key 格式无效，请检查后重试。',
+  billable_probe_confirmation_required: '请先勾选确认允许工具验证发起可能产生费用的模型请求。',
+  provider_probe_busy: '当前模型验证通道暂满，请稍后再试。',
+  llm_config_not_applicable: '仅 LLM 对局可以指定模型厂商配置。',
+  unknown_provider: '未知的模型厂商标识。',
+  invalid_base_url: 'API 地址必须为有效的公网 HTTPS 基础地址（443 端口）。',
+  custom_endpoint_confirmation_required: '请先明确确认将 API Key 发送至该自定义 HTTPS 地址。',
+  credential_endpoint_mismatch: '该 API 地址属于其他厂商的官方域名，已拦截以防止凭据误发。',
+  endpoint_not_public: '自定义 API 地址必须解析到公网 IP（不支持内网或 localhost）。',
+  unsupported_reasoning_effort: '当前模型与端点未核实支持所选推理强度，请改用可用档位或厂商默认。',
+  provider_auth_failed: '目标端点未接受该 API Key（401 鉴权失败），请核对密钥。',
+  provider_permission_denied: '当前凭据无权访问该模型或目录接口（403 权限不足）。',
+  provider_model_not_found: '厂商未找到指定的 Model ID 或接入点。',
+  provider_request_rejected: '厂商拒绝了当前请求参数，请核对模型与推理配置。',
+  provider_quota_exceeded: '厂商报告账户额度不足（402）。',
+  provider_rate_limited: '厂商限制了请求频率（429），请稍候再试。',
+  provider_unavailable: '厂商服务暂时不可用（503）。',
+  provider_timeout: '连接厂商超时（504），请检查网络或端点可用性。',
+  provider_connection_failed: '无法建立到目标端点的网络连接（502）。',
+  provider_invalid_response: '目标端点返回了无法解析的协议响应（502）。',
+  provider_redirect_blocked: '目标端点返回重定向，出于凭据安全已拦截（502）。',
+  provider_probe_unsupported: '该端点不支持标准模型目录连接探测，可改为直接进行工具验证或初始化对局。',
+  provider_tools_unverified: '模型未能按严格 Schema 返回预期的 place_piece 工具调用。',
+  provider_refused: '厂商安全策略拦截了本次模型响应。',
+  provider_incomplete_response: '模型响应提前中断，未完整生成工具调用。',
+  provider_aborted: '厂商中断了本次模型生成，请重试。',
+  decision_timeout: '决策总时限已到。',
+  cancelled: '请求或决策已取消。',
+  llm_unavailable: 'LLM 未配置有效凭据或初始化失败（503）。',
+});
+
+export function formatSafeBackendError(failure: GameApiFailure): string {
+  if (failure.backendCode && SAFE_BACKEND_ERROR_MESSAGES[failure.backendCode]) {
+    return `${SAFE_BACKEND_ERROR_MESSAGES[failure.backendCode]}（${failure.backendCode}）`;
+  }
+  if (failure.detail && failure.detail !== failure.backendCode) {
+    return `${failure.message} · ${failure.detail}`;
+  }
+  if (failure.backendCode) {
+    return `${failure.message}（${failure.backendCode}）`;
+  }
+  return failure.message;
+}
+
+const PLAYER_FRIENDLY_LLM_ERRORS: Readonly<Record<string, string>> = Object.freeze({
+  invalid_request: '配置格式有误，请检查填写内容后重试。',
+  invalid_provider_config: '配置或 API Key 格式无效，请检查后重试。',
+  billable_probe_confirmation_required: '请先确认发起模型验证调用。',
+  provider_probe_busy: '验证服务正忙，请稍后重试。',
+  llm_config_not_applicable: '当前模式不支持该模型配置。',
+  unknown_provider: '未识别的模型厂商，请重新选择。',
+  invalid_base_url: '接口地址须为有效的公网 HTTPS 地址，请检查后重试。',
+  custom_endpoint_confirmation_required: '请先确认将 API Key 发送至该自定义接口地址。',
+  credential_endpoint_mismatch: '该接口地址属于其他厂商，请切换至对应厂商后重试。',
+  endpoint_not_public: '接口地址须为可公网访问的 HTTPS 域名，不支持本地或内网地址。',
+  unsupported_reasoning_effort: '当前模型不支持所选推理强度，请改用“默认”或其他可用档位。',
+  provider_auth_failed: 'API Key 无效，请检查后重试。',
+  provider_permission_denied: '当前 API Key 无权访问该模型，请检查权限或更换模型。',
+  provider_model_not_found: '未找到该模型，请检查模型名称是否正确。',
+  provider_request_rejected: '模型服务拒绝了当前配置，请检查模型名称与推理强度。',
+  provider_quota_exceeded: '账户额度不足，请检查余额后重试。',
+  provider_rate_limited: '请求过于频繁，请稍后重试。',
+  provider_unavailable: '模型服务暂时不可用，请稍后重试。',
+  provider_timeout: '请求超时，请稍后重试。',
+  provider_connection_failed: '无法连接模型服务，请检查网络或接口地址。',
+  provider_invalid_response: '当前模型返回异常，暂不支持游戏所需能力，请更换模型。',
+  provider_redirect_blocked: '目标地址发生跳转，出于安全已拦截，请填写最终接口地址。',
+  provider_probe_unsupported: '该接口不支持快速连接测试，可使用“验证模型”或直接开始游戏。',
+  provider_tools_unverified: '当前模型不支持游戏所需能力，请更换模型。',
+  provider_refused: '模型拒绝了本次请求，请更换模型或稍后重试。',
+  provider_incomplete_response: '当前模型未能完整响应游戏指令，请更换模型。',
+  provider_aborted: '模型生成被中断，请重试。',
+  decision_timeout: '模型响应超时，请稍后重试。',
+  cancelled: '验证已取消。',
+  llm_unavailable: '模型服务暂时不可用，请检查配置后重试。',
+});
+
+/**
+ * Player-facing, zero-jargon Chinese error formatter for LLM Studio.
+ * Never echoes raw server payloads, URLs, or API keys.
+ */
+export function formatPlayerLlmError(failure: GameApiFailure): string {
+  if (failure.backendCode && PLAYER_FRIENDLY_LLM_ERRORS[failure.backendCode]) {
+    return PLAYER_FRIENDLY_LLM_ERRORS[failure.backendCode];
+  }
+  if (failure.code === 'TIMEOUT') {
+    return '请求超时，请稍后重试。';
+  }
+  if (failure.code === 'NETWORK_UNREACHABLE') {
+    return '无法连接本地游戏服务，请确认服务正在运行。';
+  }
+  if (failure.code === 'ABORTED') {
+    return '验证已取消。';
+  }
+  return '无法完成验证，请检查配置或网络后重试。';
+}
+
 // Only expose the simple messages from the existing FastAPI routes. Avoid proxy
 // pages, tracebacks, validation input echoes, URLs and arbitrary server payloads.
 async function readClientError(response: Response): Promise<Pick<GameApiFailure, 'detail' | 'backendCode' | 'retryable'>> {
@@ -587,18 +856,92 @@ export async function fetchQModelCatalog(
   return { ok: true, catalog, rttMs: response.rttMs };
 }
 
+export async function fetchLlmProviderCatalog(
+  options?: RequestOptions & { readonly endpoint?: string }
+): Promise<LlmCatalogApiResult> {
+  const response = await requestGame(
+    options?.endpoint ?? '/api/models/llm',
+    null,
+    options,
+    'GET'
+  );
+  if (!response.ok) return response;
+  const catalog = validateLlmCatalog(response.json);
+  if (!catalog) {
+    return { ok: false, code: 'SCHEMA_MISMATCH', message: '后端 LLM 厂商目录响应结构校验失败' };
+  }
+  return { ok: true, catalog, rttMs: response.rttMs };
+}
+
+function buildLlmSelectionPayload(selection: LlmSelectionInput): Record<string, unknown> {
+  const baseUrl =
+    typeof selection.base_url === 'string' && selection.base_url.trim().length > 0
+      ? selection.base_url.trim()
+      : null;
+  const reasoningEffort =
+    typeof selection.reasoning_effort === 'string' && selection.reasoning_effort.trim().length > 0
+      ? selection.reasoning_effort.trim()
+      : null;
+  return {
+    provider_id: selection.provider_id,
+    model_id: selection.model_id.trim(),
+    base_url: baseUrl,
+    allow_custom_endpoint: Boolean(selection.allow_custom_endpoint),
+    reasoning_effort: reasoningEffort,
+  };
+}
+
+export async function validateLlmConfig(
+  request: LlmValidationRequest,
+  options?: RequestOptions & { readonly endpoint?: string }
+): Promise<LlmValidationApiResult> {
+  const payload: Record<string, unknown> = {
+    ...buildLlmSelectionPayload(request),
+    check: request.check,
+    allow_billable: Boolean(request.allow_billable),
+  };
+  if (typeof request.api_key === 'string' && request.api_key.length > 0) {
+    payload.api_key = request.api_key;
+  } else {
+    payload.api_key = null;
+  }
+  const defaultTimeoutMs =
+    request.check === 'tools' ? 36000 : request.check === 'connection' ? 20000 : 8000;
+  const response = await requestGame(
+    options?.endpoint ?? '/api/models/llm/validate',
+    payload,
+    { ...options, timeoutMs: options?.timeoutMs ?? defaultTimeoutMs },
+    'POST'
+  );
+  if (!response.ok) return response;
+  const result = validateLlmValidationResult(response.json);
+  if (!result) {
+    return { ok: false, code: 'SCHEMA_MISMATCH', message: '后端 LLM 配置验证响应结构校验失败' };
+  }
+  return { ok: true, result, rttMs: response.rttMs };
+}
+
 export async function createRealGameSession(
   mode: FormalGameMode,
   options?: RequestOptions & {
     readonly seed?: number | null;
     readonly modelId?: QModelId | null;
+    readonly llm?: LlmSessionConfigInput | null;
     readonly endpoint?: string;
   }
 ): Promise<CreateGameApiResult> {
-  // Strict §15 parameter isolation: non-Q-learning modes NEVER serialize model_id
+  // Strict §15 parameter isolation:
+  // - Q-learning only serializes top-level `model_id` (never `llm`)
+  // - LLM only serializes `llm` when explicitly provided (never `model_id`)
   const payload: Record<string, unknown> = { mode, seed: options?.seed ?? null };
   if (mode === 'q_learning' && options?.modelId !== undefined && options?.modelId !== null) {
     payload.model_id = options.modelId;
+  }
+  if (mode === 'llm' && options?.llm) {
+    payload.llm = {
+      ...buildLlmSelectionPayload(options.llm),
+      api_key: options.llm.api_key,
+    };
   }
   const response = await requestGame(options?.endpoint ?? '/api/games', payload, options);
   if (!response.ok) return response;
@@ -878,8 +1221,18 @@ export function controlAiGame(
   });
 }
 
+const pendingSessionCloses = new Map<string, ReturnType<typeof requestGame>>();
+
 export function closeRealGameSession(ids: GameIdentity) {
-  return requestGame(gamePath(ids.game_id) + lifecycleQuery(ids), null, undefined, 'DELETE');
+  const endpoint = gamePath(ids.game_id) + lifecycleQuery(ids);
+  const pending = pendingSessionCloses.get(endpoint);
+  if (pending) return pending;
+
+  const closing = requestGame(endpoint, null, undefined, 'DELETE').finally(() => {
+    pendingSessionCloses.delete(endpoint);
+  });
+  pendingSessionCloses.set(endpoint, closing);
+  return closing;
 }
 
 export type TraceRepresentation = 'safe' | 'redacted' | 'unavailable';
@@ -895,11 +1248,27 @@ type TraceUsage = {
   prompt_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  reasoning_tokens?: number | null;
 };
 type TracePayloads = {
   observation: { state: BackendGameStateSnapshot; board_text: string | null };
-  model_request_started: { model: string | null; tool_names: string[]; messages: TraceMessage[] };
-  model_response: { model: string | null; finish_reason: string | null; usage: TraceUsage | null };
+  model_request_started: {
+    provider_id?: string | null;
+    reasoning_effort?: string | null;
+    model: string | null;
+    tool_names: string[];
+    messages: TraceMessage[];
+    max_output_tokens?: number | null;
+    applied_reasoning?: string | null;
+  };
+  model_response: {
+    provider_id?: string | null;
+    model: string | null;
+    finish_reason: string | null;
+    usage: TraceUsage | null;
+    truncated?: boolean;
+    tool_call_count?: number | null;
+  };
   model_request_failed: { failure: TraceFailure };
   tool_call: { tool_name: string | null; arguments_preview: string | null; representation: TraceRepresentation };
   validation: {
@@ -910,8 +1279,13 @@ type TracePayloads = {
     retry_allowed: boolean;
   };
   retry_started: { previous_attempt: 1 | 2; failure: TraceFailure };
-  decision_ready: { action: BackendMove };
-  decision_terminated: { outcome: 'failed' | 'timed_out' | 'cancelled'; failure: TraceFailure };
+  decision_ready: { action: BackendMove; attempts?: number | null; usage_totals?: TraceUsage | null };
+  decision_terminated: {
+    outcome: 'failed' | 'timed_out' | 'cancelled';
+    failure: TraceFailure;
+    attempts?: number | null;
+    usage_totals?: TraceUsage | null;
+  };
   execution_started: { action: BackendMove; intent: AiIntent };
   execution_failed: { failure: TraceFailure };
   state_updated: { receipt: BackendCommit };
@@ -992,7 +1366,11 @@ function validateTraceEvent(raw: unknown, ids: LlmTraceIdentity): TraceEvent | n
       return { ...base, type: raw.type, payload: { state, board_text: p.board_text } };
     }
     case 'model_request_started': {
-      if (!traceText(p.model, 64) || !Array.isArray(p.tool_names) || p.tool_names.length > 1 ||
+      const providerId = p.provider_id === undefined ? undefined : p.provider_id;
+      const reasoningEffort = p.reasoning_effort === undefined ? undefined : p.reasoning_effort;
+      if ((providerId !== undefined && !traceText(providerId, 32)) ||
+          (reasoningEffort !== undefined && !traceText(reasoningEffort, 32)) ||
+          !traceText(p.model, 192) || !Array.isArray(p.tool_names) || p.tool_names.length > 1 ||
           !p.tool_names.every(name => name === 'place_piece') ||
           !Array.isArray(p.messages) || p.messages.length > 2) return null;
       const messages: TraceMessage[] = [];
@@ -1002,20 +1380,54 @@ function validateTraceEvent(raw: unknown, ids: LlmTraceIdentity): TraceEvent | n
             (msg.representation === 'safe' ? msg.text === null || msg.role !== 'user' : msg.text !== null)) return null;
         messages.push({ role: msg.role, representation: msg.representation, text: msg.text });
       }
-      return { ...base, type: raw.type, payload: { model: p.model, tool_names: p.tool_names, messages } };
+      return {
+        ...base,
+        type: raw.type,
+        payload: {
+          ...(providerId !== undefined ? { provider_id: providerId } : {}),
+          ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
+          model: p.model,
+          tool_names: p.tool_names,
+          messages,
+        },
+      };
     }
     case 'model_response': {
-      if (!traceText(p.model, 64) || !traceText(p.finish_reason, 64)) return null;
+      const providerId = p.provider_id === undefined ? undefined : p.provider_id;
+      if ((providerId !== undefined && !traceText(providerId, 32)) ||
+          !traceText(p.model, 192) || !traceText(p.finish_reason, 64)) return null;
+      if (p.truncated !== undefined && typeof p.truncated !== 'boolean') return null;
+      if (p.tool_call_count !== undefined && p.tool_call_count !== null &&
+          !isNonnegativeInt(p.tool_call_count)) return null;
       let usage: TraceUsage | null = null;
       if (p.usage !== null) {
         if (!isRecord(p.usage)) return null;
-        const { prompt_tokens, completion_tokens, total_tokens } = p.usage;
+        const { prompt_tokens, completion_tokens, total_tokens, reasoning_tokens } = p.usage;
         if ((prompt_tokens !== null && !isNonnegativeInt(prompt_tokens)) ||
             (completion_tokens !== null && !isNonnegativeInt(completion_tokens)) ||
-            (total_tokens !== null && !isNonnegativeInt(total_tokens))) return null;
-        usage = { prompt_tokens, completion_tokens, total_tokens };
+            (total_tokens !== null && !isNonnegativeInt(total_tokens)) ||
+            (reasoning_tokens !== undefined && reasoning_tokens !== null && !isNonnegativeInt(reasoning_tokens))) {
+          return null;
+        }
+        usage = {
+          prompt_tokens,
+          completion_tokens,
+          total_tokens,
+          ...(reasoning_tokens !== undefined ? { reasoning_tokens } : {}),
+        };
       }
-      return { ...base, type: raw.type, payload: { model: p.model, finish_reason: p.finish_reason, usage } };
+      return {
+        ...base,
+        type: raw.type,
+        payload: {
+          ...(providerId !== undefined ? { provider_id: providerId } : {}),
+          model: p.model,
+          finish_reason: p.finish_reason,
+          usage,
+          ...(p.truncated !== undefined ? { truncated: p.truncated } : {}),
+          ...(p.tool_call_count !== undefined ? { tool_call_count: p.tool_call_count } : {}),
+        },
+      };
     }
     case 'tool_call': {
       if ((p.tool_name !== 'place_piece' && p.tool_name !== null) ||

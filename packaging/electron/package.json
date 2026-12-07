@@ -1,0 +1,16 @@
+{
+  "name": "material-matrix",
+  "productName": "MATERIAL MATRIX",
+  "version": "2.0.0-dev",
+  "description": "MATERIAL MATRIX local Windows desktop shell",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/storage.test.js"
+  },
+  "devDependencies": {
+    "electron": "43.3.0"
+  }
+}

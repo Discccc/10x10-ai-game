@@ -164,10 +164,10 @@ export const FORMAL_MODE_DESCRIPTORS: readonly FormalModeDescriptor[] = Object.f
     mode: 'llm',
     pieceId: 'P04',
     indexLabel: '03',
-    name: 'DeepSeek LLM Agent',
-    subtitle: 'TOOL-CALLING AGENT',
+    name: 'LLM Agent',
+    subtitle: 'MULTI-PROVIDER LLM',
     description:
-      '大语言模型读取棋盘观测状态，通过结构化工具调用与合法性校验闭环完成落子决策。',
+      '接入多厂商大语言模型，读取棋盘观测状态，通过结构化工具调用与合法性校验闭环完成落子决策。',
     selectionSlot: 'lower-right',
   },
 ]);
@@ -442,7 +442,7 @@ export function buildModeEntryAnchors(): readonly ModeEntryAnchor[] {
       };
     }
 
-    // P04 — DeepSeek LLM Agent (lower-right anchor completing asymmetric tilted triangle)
+    // P04 — LLM Agent (lower-right anchor completing asymmetric tilted triangle)
     return {
       pieceId: mapping.pieceId,
       mode: mapping.mode,
@@ -484,7 +484,7 @@ export function createModeEntrySurfaceInlay(
   // Exact solid sub-rectangles verified against F1.2 Rev.4 blueprint cells (zero overhang off irregular edges):
   // - P01 (Human Player): Row 0 cols 0..3 -> solid 4×1 horizontal bar
   // - P14 (Linear Q-learning): Row 6 cols 2..4 -> solid 3×1 horizontal bar
-  // - P04 (DeepSeek LLM Agent): Rows 2..3 cols 8..9 -> solid 2×2 central square core
+  // - P04 (LLM Agent): Rows 2..3 cols 8..9 -> solid 2×2 central square core
   let rectMinCol = 0;
   let rectMaxCol = 0;
   let rectMinRow = 0;
@@ -518,7 +518,7 @@ export function createModeEntrySurfaceInlay(
     rectMinRow = 2;
     rectMaxRow = 3;
     indexMark = '03';
-    lines = ['DEEPSEEK', 'LLM AGENT'];
+    lines = ['LLM', 'AGENT'];
     canvasW = 420;
     canvasH = 420;
   } else {

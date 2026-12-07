@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'"
+    />
+    <title>MATERIAL MATRIX</title>
+    <style>
+      :root { color-scheme: dark; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(circle at 50% 42%, #17191d 0%, #0b0c0e 62%);
+        color: #d7dae0;
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        user-select: none;
+      }
+      .mark { font-size: 13px; letter-spacing: 0.42em; color: #8b919c; text-transform: uppercase; }
+      .title { font-size: 22px; letter-spacing: 0.12em; font-weight: 500; }
+      .status { font-size: 12px; letter-spacing: 0.08em; color: #6f757f; }
+      .bar { width: 168px; height: 2px; background: #1e2126; overflow: hidden; position: relative; }
+      .bar::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 45%;
+        background: linear-gradient(90deg, transparent, #b9c0cb, transparent);
+        animation: slide 1.35s ease-in-out infinite;
+      }
+      @keyframes slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bar::after { animation: none; width: 100%; opacity: 0.5; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mark">Material Matrix</div>
+    <div class="title">正在启动本地引擎</div>
+    <div class="bar"></div>
+    <div class="status">首次启动需要数秒，请稍候…</div>
+  </body>
+</html>

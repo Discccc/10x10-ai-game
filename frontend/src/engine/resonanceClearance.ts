@@ -382,7 +382,7 @@ function createReverseLineBeamMaterial(): THREE.ShaderMaterial {
 /**
  * Phase 2.5 (P2.5.1–P2.5.3) — Causal Board Resonance Clearance Choreography System.
  *
- * Reusable across Human, Linear Q-learning, and DeepSeek LLM Agent modes:
+ * Reusable across Human, Linear Q-learning, and LLM Agent modes:
  * Center dual-cell awakening (0–120ms) -> Directional 3-wave endpoint semicircular ripples (170ms / 95ms)
  * -> Primary 8° reception wobble (140ms) + A Magnetic Alignment (260ms, 0.65 cells inward to regularResonanceOrientation)
  * -> Layered auxiliary coupling (70% L1 / 35% L2, Max Influence, strictly NEVER straightens)

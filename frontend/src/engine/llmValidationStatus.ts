@@ -5,10 +5,13 @@ export type ValidationStatus = 'pending' | 'passed' | 'rejected' | 'not_executed
 type ValidationEvent = Extract<TraceEvent, { type: 'validation' }>;
 type ValidationStage = ValidationEvent['payload']['stage'];
 
-const EARLY_FAILURES: Partial<Record<ValidationStage, string>> = {
-  tool_selection: 'invalid_tool_selection',
-  json_parse: 'invalid_tool_json',
-  argument_schema: 'invalid_tool_arguments',
+// A rejected tool_selection ends the attempt before any later stage can run,
+// whether the model was truncated, silent, or proposed an unusable call.
+const EARLY_FAILURES: Partial<Record<ValidationStage, readonly string[]>> = {
+  tool_selection: ['invalid_tool_selection', 'invalid_tool_count', 'invalid_tool_name',
+    'no_tool_call', 'output_truncated', 'context_length_exceeded'],
+  json_parse: ['invalid_tool_json'],
+  argument_schema: ['invalid_tool_arguments'],
 };
 
 export function deriveValidationStages(record: LlmTraceRecord, attempt: TraceAttempt) {
@@ -23,7 +26,7 @@ export function deriveValidationStages(record: LlmTraceRecord, attempt: TraceAtt
   const stoppedAt = requestFailed ? -1 : TRACE_VALIDATION_STAGES.findIndex(stage => {
     const result = results.get(stage)?.payload;
     return result?.outcome === 'rejected' && !result.retry_allowed &&
-      EARLY_FAILURES[stage] !== undefined && result.failure?.code === EARLY_FAILURES[stage];
+      EARLY_FAILURES[stage]?.includes(result.failure?.code ?? '') === true;
   });
   const hardStop = requestFailed || stoppedAt >= 0;
   const conflict = hardStop && TRACE_VALIDATION_STAGES.some((stage, index) =>

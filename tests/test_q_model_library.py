@@ -136,6 +136,13 @@ def client(monkeypatch):
 # ===========================================================================
 
 
+def test_local_v1_checkpoint_matches_frozen_model():
+    legacy_path = REPO_ROOT / "outputs" / "models" / "q_learning.json"
+    if not legacy_path.is_file():
+        pytest.skip("Historical training checkpoint is only available in the local archive")
+    assert _sha256_bytes(legacy_path.read_bytes()) == EXPECTED_MODEL_HASHES["v1-10000"]
+
+
 def test_R01_R02_frozen_assets_hashes_gitattributes_and_manifest_lock():
     gitattributes = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "resources/models/q_learning/" in gitattributes and "-text" in gitattributes
@@ -146,10 +153,6 @@ def test_R01_R02_frozen_assets_hashes_gitattributes_and_manifest_lock():
     for model_id, expected_sha in EXPECTED_MODEL_HASHES.items():
         model_raw = (DEFAULT_RESOURCE_DIR / f"{model_id}.json").read_bytes()
         assert _sha256_bytes(model_raw) == expected_sha
-
-    # Confirm outputs/models/q_learning.json matches v1-10000 byte-for-byte
-    legacy_raw = (REPO_ROOT / "outputs" / "models" / "q_learning.json").read_bytes()
-    assert _sha256_bytes(legacy_raw) == EXPECTED_MODEL_HASHES["v1-10000"]
 
     registry = QModelRegistry()
     assert registry.manifest_status == "valid"
@@ -631,7 +634,7 @@ def test_S04_restart_retains_caller_specified_model(client):
 # ===========================================================================
 
 
-def test_A01_A03_A04_A05_catalog_errors_and_exact_12_openapi_paths(client):
+def test_A01_A03_A04_A05_catalog_errors_and_openapi_paths(client):
     # Catalog endpoint
     cat_resp = client.get("/api/models/q-learning")
     assert cat_resp.status_code == 200, cat_resp.text
@@ -671,9 +674,11 @@ def test_A01_A03_A04_A05_catalog_errors_and_exact_12_openapi_paths(client):
     assert _create_game(client, {"mode": "human", "model_id": None})["model"] is None
     assert _create_game(client, {"mode": "llm", "model_id": None})["model"] is None
 
-    # Exact 12 OpenAPI paths and shared QModelIdentity schema
+    # The original 12 paths plus the two Phase II LLM catalog/probe paths.
     schema = client.get("/openapi.json").json()
-    assert len(schema["paths"]) == 12
+    assert len(schema["paths"]) == 14
+    assert set(schema["paths"]["/api/models/llm"]) == {"get"}
+    assert set(schema["paths"]["/api/models/llm/validate"]) == {"post"}
     assert "/api/models/q-learning" in schema["paths"]
     assert set(schema["paths"]["/api/models/q-learning"]) == {"get"}
 
@@ -881,7 +886,7 @@ def test_A06_real_loopback_http_model_library_end_to_end(tmp_path, monkeypatch):
 
 
 def test_V01_V02_V04_default_v1_behavior_equivalence_against_opening_reference(client):
-    ref_path = L2_ACCEPTANCE_DIR / "baseline" / "v1_reference_behavior.json"
+    ref_path = REPO_ROOT / "tests/fixtures/v1_reference_behavior.json"
     ref = json.loads(ref_path.read_text(encoding="utf-8"))
     ref_weights = ref["weights"]
 
@@ -1035,8 +1040,8 @@ def test_V01_V02_V04_default_v1_behavior_equivalence_against_opening_reference(c
 
 
 def test_P01_to_P07_pre01_seed6_terminal_clearance_through_new_registry(client):
-    fixture = json.loads((PRE01_DIR / "fixtures" / "terminal_clearance_fixture.json").read_text(encoding="utf-8"))
-    expected = json.loads((PRE01_DIR / "fixtures" / "expected_result.json").read_text(encoding="utf-8"))
+    fixture = json.loads((REPO_ROOT / "tests/fixtures/terminal_clearance_fixture.json").read_text(encoding="utf-8"))
+    expected = json.loads((REPO_ROOT / "tests/fixtures/terminal_clearance_expected.json").read_text(encoding="utf-8"))
     assert fixture["fixture_id"] == "PRE01-FIX-SEED6-STEP52-ROW1-TERMINAL"
 
     # P01: Natural reachability from empty GameEnvironment(seed=6) via new QModelRegistry session

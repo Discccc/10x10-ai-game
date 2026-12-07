@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import asyncio
-from threading import Barrier, Event, get_ident
+import gc
+from threading import Barrier, Event, current_thread, get_ident
+from weakref import ref
 from unittest.mock import Mock
 
 import pytest
@@ -485,3 +487,47 @@ def test_A11_abnormal_worker_exit_releases_capacity():
         assert pool.wait_idle(s, 3) and lookup(s, d).failure.code == "worker_failed"
         assert s.run_state == "paused" and s.worker_decision_id is None
         assert ready(pool, session_for("llm", "next")).status == "ready"
+
+
+@pytest.mark.parametrize("discard_queued", [False, True])
+def test_idle_threads_release_closed_session(monkeypatch, discard_queued):
+    session = session_for("llm", "target")
+    running = session_for("llm", "running") if discard_queued else session
+    slow = SlowModel(running)
+    observed = Event()
+    worker_idle = Event()
+    monitor_idle = Event()
+
+    with scheduler(llm=Capacity(1, 1, 20, 60)) as pool:
+        wait = pool._condition.wait
+
+        def observe_wait(timeout=None):
+            thread = current_thread().name
+            if thread == "decision-deadlines":
+                if any(job.session.game_id == "target" for job in pool._jobs.values()):
+                    observed.set()
+                elif observed.is_set() and not pool._jobs:
+                    monitor_idle.set()
+            elif thread == "decision-llm" and observed.is_set() and not pool._jobs:
+                worker_idle.set()
+            return wait(timeout)
+
+        monkeypatch.setattr(pool._condition, "wait", observe_wait)
+        try:
+            request(pool, running)
+            assert slow.started.wait(3)
+            if discard_queued:
+                assert request(pool, session).status == "queued"
+                rt.invalidate_lifecycle(session)
+            assert observed.wait(3)
+        finally:
+            slow.release.set()
+
+        assert pool.wait_idle(session, 3)
+        pool.close_session(session, session.game_id, session.lifecycle_id)
+        remaining = ref(session)
+        del session, running
+        assert worker_idle.wait(3) and monitor_idle.wait(3)
+        with pool._condition:
+            gc.collect()
+            assert remaining() is None

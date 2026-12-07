@@ -459,6 +459,8 @@ def test_F12_openapi_schema_and_safe_error(client, monkeypatch):
     decision = game + "/ai/decisions/{decision_id}"
     assert {url: set(methods) for url, methods in schema["paths"].items()} == {
         "/api/models/q-learning": {"get"},
+        "/api/models/llm": {"get"},
+        "/api/models/llm/validate": {"post"},
         BASE: {"post"},
         game: {"get", "delete"},
         game + "/moves": {"post"},
